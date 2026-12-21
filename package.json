@@ -1,0 +1,7 @@
+{
+  "name": "caixa-mei",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "CaixaMEI PWA com backend serverless leve na Vercel para plano Pro (Mercado Pago + Gemini IA)"
+}

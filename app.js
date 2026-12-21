@@ -75,6 +75,17 @@ function getDasInfo() {
 
 const MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
+function defaultSubscription() {
+  return {
+    active: false,
+    isAdmin: false,
+    plan: '',
+    email: '',
+    expiresAt: '',
+    token: ''
+  };
+}
+
 function defaultState() {
   const today = new Date().toISOString().slice(0, 10);
   return {
@@ -88,6 +99,7 @@ function defaultState() {
       startMonth: 0,
       geminiApiKey: ''
     },
+    subscription: defaultSubscription(),
     transactions: [
       { id: 1, type: 'entrada_pj', desc: 'Serviço mensal — Clínica Sorriso', category: 'Serviços', amount: 4200, date: today },
       { id: 2, type: 'entrada_pj', desc: 'Venda de kit instalação — Loja Central', category: 'Comércio / Vendas', amount: 1850, date: today },
@@ -108,7 +120,11 @@ function defaultState() {
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : defaultState();
+    const parsed = raw ? JSON.parse(raw) : defaultState();
+    if (!parsed.subscription || typeof parsed.subscription !== 'object') {
+      parsed.subscription = defaultSubscription();
+    }
+    return parsed;
   } catch {
     return defaultState();
   }
@@ -118,6 +134,29 @@ let state = loadState();
 let currentTab = 'resumo';
 let currentFilter = 'todos';
 let deferredPrompt = null;
+
+const PRO_FEATURE_MESSAGES = {
+  ai_receipt: 'O Leitor de Nota / Recibo com IA é exclusivo do CaixaMEI Pro.',
+  pdf_export: 'O Resumo da Declaração Anual (DASN) em PDF é exclusivo do CaixaMEI Pro. A exportação em CSV continua grátis!',
+  backup_restore: 'O Backup e Restauração (.json) é exclusivo do CaixaMEI Pro.'
+};
+
+function isPro() {
+  const sub = state.subscription;
+  if (!sub || !sub.active) return false;
+  if (sub.expiresAt && !isNaN(new Date(sub.expiresAt).getTime())) {
+    return new Date(sub.expiresAt).getTime() > Date.now();
+  }
+  return true;
+}
+
+function requirePro(featureKey, onAllowed) {
+  if (isPro()) {
+    onAllowed();
+    return;
+  }
+  openProModal(PRO_FEATURE_MESSAGES[featureKey] || 'Recurso exclusivo do CaixaMEI Pro.');
+}
 
 function saveState() {
   try {
@@ -459,12 +498,54 @@ function renderConfig() {
   }
 }
 
+function renderProUI() {
+  const pro = isPro();
+  document.querySelectorAll('[data-pro-lock]').forEach(el => {
+    el.classList.toggle('hidden', pro);
+  });
+
+  const planCard = document.getElementById('planCard');
+  const planBadge = document.getElementById('planBadge');
+  const planSubtitle = document.getElementById('planSubtitle');
+  const openProBtn = document.getElementById('openProModalBtn');
+  const verifyProBtn = document.getElementById('verifyProBtn');
+  const logoutProBtn = document.getElementById('logoutProBtn');
+
+  if (!planCard || !planBadge) return;
+
+  if (pro) {
+    const sub = state.subscription;
+    const planLabel = sub.isAdmin || sub.plan === 'developer'
+      ? 'Desenvolvedor (Vitalício)'
+      : (sub.plan === 'annual' ? 'Pro Anual' : 'Pro Mensal');
+    const expDate = sub.expiresAt && !sub.isAdmin && sub.plan !== 'developer' && !isNaN(new Date(sub.expiresAt).getTime())
+      ? ` • Válido até ${new Date(sub.expiresAt).toLocaleDateString('pt-BR')}`
+      : '';
+    planCard.classList.add('highlight-card');
+    planBadge.textContent = 'CaixaMEI Pro ✓';
+    planBadge.className = 'badge badge-pro';
+    planSubtitle.textContent = `${planLabel}${sub.email ? ' (' + sub.email + ')' : ''}${expDate} — IA nas notas, PDF e Backup liberados.`;
+    openProBtn.textContent = 'Ver planos Pro';
+    verifyProBtn.textContent = 'Atualizar status';
+    logoutProBtn.classList.remove('hidden');
+  } else {
+    planCard.classList.remove('highlight-card');
+    planBadge.textContent = 'Plano Grátis';
+    planBadge.className = 'badge badge-neutral';
+    planSubtitle.textContent = 'Controle diário, DAS e CSV grátis. Assine o Pro para liberar IA nas notas, PDF e Backup.';
+    openProBtn.textContent = 'Assinar CaixaMEI Pro';
+    verifyProBtn.textContent = 'Já sou Pro / Desenvolvedor';
+    logoutProBtn.classList.add('hidden');
+  }
+}
+
 function renderAll() {
   renderTabs();
   renderSummary();
   renderBillings();
   renderDas();
   renderConfig();
+  renderProUI();
 }
 
 let pendingDeleteAction = null;
@@ -897,7 +978,215 @@ async function analyzeReceiptWithGemini(base64Data, mimeType) {
   throw new Error(lastError);
 }
 
-document.getElementById('openScanBtn').addEventListener('click', openScanModal);
+// Modal CaixaMEI Pro
+const proModal = document.getElementById('proModal');
+const proModalReason = document.getElementById('proModalReason');
+const proEmailInput = document.getElementById('proEmailInput');
+const proModalStatus = document.getElementById('proModalStatus');
+const startCheckoutBtn = document.getElementById('startCheckoutBtn');
+const checkSubBtn = document.getElementById('checkSubBtn');
+
+function setProStatus(text, tone) {
+  if (!text) {
+    proModalStatus.textContent = '';
+    proModalStatus.className = 'pro-status-box hidden';
+    return;
+  }
+  proModalStatus.textContent = text;
+  proModalStatus.className = 'pro-status-box' + (tone ? ' is-' + tone : '');
+}
+
+function openProModal(reasonText) {
+  captureFocus();
+  proModalReason.textContent = reasonText || 'Desbloqueie IA nas notas, PDF da declaração anual e Backup (.json)';
+  if (state.subscription && state.subscription.email) {
+    proEmailInput.value = state.subscription.email;
+  }
+  setProStatus('', '');
+  proModal.classList.remove('hidden');
+  proEmailInput.focus();
+}
+
+function closeProModal() {
+  proModal.classList.add('hidden');
+  restoreFocus();
+}
+
+document.getElementById('closeProModalBtn').addEventListener('click', closeProModal);
+proModal.addEventListener('click', e => {
+  if (e.target === proModal) closeProModal();
+});
+
+document.getElementById('openProModalBtn').addEventListener('click', () => {
+  openProModal('Desbloqueie IA nas notas, PDF da declaração anual e Backup (.json).');
+});
+
+document.getElementById('verifyProBtn').addEventListener('click', () => {
+  if (isPro() && state.subscription.email) {
+    verifySubscriptionByEmail(state.subscription.email, '', true);
+  } else {
+    openProModal('Informe o e-mail da sua assinatura ou e-mail de desenvolvedor para ativar.');
+  }
+});
+
+document.getElementById('logoutProBtn').addEventListener('click', () => {
+  openConfirmModal(
+    'Deseja desvincular sua conta Pro deste aparelho? Seus lançamentos locais não serão apagados.',
+    () => {
+      state.subscription = defaultSubscription();
+      saveState();
+      renderProUI();
+      showToast('Conta Pro desconectada deste aparelho.');
+    },
+    'Sim, sair',
+    'Sair da conta Pro?'
+  );
+});
+
+async function verifySubscriptionByEmail(email, paymentId, silentFallback) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail && !paymentId) {
+    setProStatus('Digite o e-mail usado na assinatura para verificar.', 'error');
+    proEmailInput.focus();
+    return false;
+  }
+  setProStatus('Verificando assinatura no servidor...', '');
+  checkSubBtn.disabled = true;
+  try {
+    const resp = await fetch('/api/check-subscription', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: cleanEmail, paymentId: paymentId || '' })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok && data.active) {
+      state.subscription = {
+        active: true,
+        isAdmin: Boolean(data.isAdmin),
+        plan: data.plan || 'annual',
+        email: data.email || cleanEmail,
+        expiresAt: data.expiresAt || '',
+        token: data.token || ''
+      };
+      saveState();
+      renderProUI();
+      setProStatus(data.isAdmin ? 'Modo Desenvolvedor Pro ativado!' : 'CaixaMEI Pro ativado com sucesso!', 'success');
+      showToast(data.isAdmin ? 'Acesso Desenvolvedor Pro liberado!' : 'CaixaMEI Pro ativado!');
+      setTimeout(() => {
+        if (!proModal.classList.contains('hidden')) closeProModal();
+      }, 700);
+      return true;
+    }
+    if (resp.status === 404 || resp.status === 503) {
+      const msg = data.error || 'Servidor de assinaturas ainda não configurado na Vercel (veja SETUP_PRO.md).';
+      if (!silentFallback) setProStatus(msg, 'error');
+      else showToast(msg);
+      return false;
+    }
+    if (state.subscription && state.subscription.email === cleanEmail && state.subscription.active) {
+      state.subscription = defaultSubscription();
+      saveState();
+      renderProUI();
+    }
+    const notFoundMsg = data.error || 'Nenhuma assinatura Pro ativa encontrada para este e-mail.';
+    if (!silentFallback) setProStatus(notFoundMsg, 'error');
+    else showToast(notFoundMsg);
+    return false;
+  } catch {
+    const netMsg = 'Não foi possível conectar ao servidor de assinaturas agora.';
+    if (!silentFallback) setProStatus(netMsg, 'error');
+    return false;
+  } finally {
+    checkSubBtn.disabled = false;
+  }
+}
+
+document.getElementById('proCheckoutForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const email = proEmailInput.value.trim().toLowerCase();
+  const planEl = document.querySelector('input[name="proPlan"]:checked');
+  const plan = planEl ? planEl.value : 'annual';
+  if (!email) {
+    setProStatus('Informe seu e-mail para continuar.', 'error');
+    proEmailInput.focus();
+    return;
+  }
+  startCheckoutBtn.disabled = true;
+  setProStatus('Gerando link de pagamento seguro (Pix / Cartão)...', '');
+  try {
+    const resp = await fetch('/api/create-checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, plan })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok && data.checkoutUrl) {
+      state.subscription.email = email;
+      saveState();
+      window.location.href = data.checkoutUrl;
+      return;
+    }
+    setProStatus(data.error || 'Checkout ainda não configurado na Vercel. Configure MP_ACCESS_TOKEN nas variáveis de ambiente (veja SETUP_PRO.md).', 'error');
+  } catch {
+    setProStatus('Não foi possível iniciar o pagamento agora. Verifique sua conexão.', 'error');
+  } finally {
+    startCheckoutBtn.disabled = false;
+  }
+});
+
+checkSubBtn.addEventListener('click', () => {
+  verifySubscriptionByEmail(proEmailInput.value, '', false);
+});
+
+async function handlePaymentReturnAndSync() {
+  if (!location.protocol.startsWith('http')) return;
+  const params = new URLSearchParams(location.search);
+  const paymentStatus = params.get('payment');
+  const paymentId = params.get('payment_id') || params.get('collection_id') || '';
+  const emailParam = params.get('email') || (state.subscription && state.subscription.email) || '';
+
+  if (paymentStatus === 'success') {
+    showToast('Confirmando seu pagamento do CaixaMEI Pro...');
+    await verifySubscriptionByEmail(emailParam, paymentId, true);
+    history.replaceState({}, document.title, location.pathname);
+  } else if (paymentStatus === 'pending') {
+    showToast('Pagamento pendente. Assim que o Pix confirmar, clique em "Já sou Pro" para ativar.');
+    history.replaceState({}, document.title, location.pathname);
+  } else if (paymentStatus === 'failure') {
+    showToast('Pagamento não concluído. Você pode tentar novamente quando quiser.');
+    history.replaceState({}, document.title, location.pathname);
+  } else if (state.subscription && state.subscription.active && state.subscription.email && navigator.onLine) {
+    // Silent background re-verification when online
+    fetch('/api/check-subscription', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: state.subscription.email })
+    })
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (!data) return;
+        if (data.active) {
+          state.subscription = {
+            active: true,
+            isAdmin: Boolean(data.isAdmin),
+            plan: data.plan || state.subscription.plan,
+            email: data.email || state.subscription.email,
+            expiresAt: data.expiresAt || state.subscription.expiresAt,
+            token: data.token || state.subscription.token
+          };
+        } else {
+          state.subscription = defaultSubscription();
+        }
+        saveState();
+        renderProUI();
+      })
+      .catch(() => {});
+  }
+}
+
+document.getElementById('openScanBtn').addEventListener('click', () => {
+  requirePro('ai_receipt', openScanModal);
+});
 document.getElementById('closeScanBtn').addEventListener('click', closeScanModal);
 document.getElementById('cancelScanBtn').addEventListener('click', closeScanModal);
 scanModal.addEventListener('click', e => {
@@ -908,6 +1197,8 @@ document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (!confirmModal.classList.contains('hidden')) {
     closeConfirmModal();
+  } else if (!proModal.classList.contains('hidden')) {
+    closeProModal();
   } else if (!modal.classList.contains('hidden')) {
     closeModal();
   } else if (!billingModal.classList.contains('hidden')) {
@@ -943,7 +1234,41 @@ document.getElementById('receiptFileInput').addEventListener('change', e => {
     scanResultForm.classList.add('hidden');
     document.getElementById('scanStatusTitle').textContent = 'Lendo foto da nota com IA...';
 
+    const proToken = state.subscription && state.subscription.token ? state.subscription.token : '';
     const apiKey = (state.config.geminiApiKey || '').trim();
+
+    if (proToken && location.protocol.startsWith('http')) {
+      document.getElementById('scanStatusSub').textContent = 'Analisando imagem com IA do CaixaMEI Pro...';
+      try {
+        const compressed = await compressImageDataUrl(dataUrl);
+        const serverResp = await fetch('/api/scan-receipt', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${proToken}`
+          },
+          body: JSON.stringify({ base64Data: compressed.base64, mimeType: compressed.mimeType })
+        });
+        const serverData = await serverResp.json().catch(() => ({}));
+        if (serverResp.ok) {
+          fillScanForm(serverData, 'Extraído automaticamente via CaixaMEI Pro IA — revise e salve.', false);
+          return;
+        }
+        if (serverResp.status !== 404 && serverResp.status !== 503) {
+          throw new Error(serverData.error || `Erro ${serverResp.status} na IA Pro`);
+        }
+      } catch (err) {
+        if (!apiKey) {
+          fillScanForm(
+            { type: 'saida_pj', desc: 'Cupom Fiscal', amount: 0, category: 'Material / Insumo' },
+            err.message + ' — digite o valor abaixo para lançar manualmente.',
+            true
+          );
+          return;
+        }
+      }
+    }
+
     if (apiKey) {
       document.getElementById('scanStatusSub').textContent = 'Enviando imagem para Gemini Vision...';
       try {
@@ -958,7 +1283,7 @@ document.getElementById('receiptFileInput').addEventListener('change', e => {
         );
       }
     } else {
-      document.getElementById('scanStatusSub').textContent = 'Modo demonstração (adicione uma chave Gemini em Ajustes para leitura real)...';
+      document.getElementById('scanStatusSub').textContent = 'Modo demonstração (configure GEMINI_API_KEY na Vercel ou em Ajustes para leitura real)...';
       const cleanName = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
       setTimeout(() => {
         fillScanForm({
@@ -966,7 +1291,7 @@ document.getElementById('receiptFileInput').addEventListener('change', e => {
           desc: cleanName ? `Nota: ${cleanName}` : 'Cupom Fiscal Escaneado',
           amount: 129.90,
           category: 'Material / Insumo'
-        }, 'Modo demonstração — informe sua chave Gemini em Ajustes para OCR real.', false);
+        }, 'Modo demonstração — configure GEMINI_API_KEY na Vercel para OCR real.', false);
       }, 650);
     }
   };
@@ -1120,7 +1445,9 @@ document.getElementById('resetDemoBtn').addEventListener('click', () => {
   openConfirmModal(
     'Isso vai substituir todos os seus lançamentos, cobranças e configurações pelos dados de exemplo. Deseja continuar?',
     () => {
+      const preservedSub = state.subscription || defaultSubscription();
       state = defaultState();
+      state.subscription = preservedSub;
       saveState();
       renderAll();
       showToast('Dados de exemplo restaurados.');
@@ -1132,6 +1459,7 @@ document.getElementById('resetDemoBtn').addEventListener('click', () => {
 
 document.getElementById('resetAllBtn').addEventListener('click', () => {
   openConfirmModal('Você deseja zerar TODOS os lançamentos, cobranças e marcações do DAS para começar do zero?', () => {
+    const preservedSub = state.subscription || defaultSubscription();
     state = {
       config: {
         name: 'CaixaMEI',
@@ -1143,6 +1471,7 @@ document.getElementById('resetAllBtn').addEventListener('click', () => {
         startMonth: 0,
         geminiApiKey: state.config.geminiApiKey || ''
       },
+      subscription: preservedSub,
       transactions: [],
       billings: [],
       dasPaid: Array(12).fill(false)
@@ -1240,6 +1569,7 @@ function parseAndSanitizeBackup(rawText) {
       lastBackupAt: parsed.exportedAt || srcCfg.lastBackupAt || state.config.lastBackupAt || '',
       geminiApiKey: state.config.geminiApiKey || ''
     },
+    subscription: state.subscription || defaultSubscription(),
     transactions,
     billings,
     dasPaid
@@ -1251,7 +1581,7 @@ function parseAndSanitizeBackup(rawText) {
   };
 }
 
-document.getElementById('exportBackupBtn').addEventListener('click', () => {
+function runBackupExport() {
   const payload = buildBackupPayload();
   state.config.lastBackupAt = payload.exportedAt;
   payload.data.config.lastBackupAt = payload.exportedAt;
@@ -1267,12 +1597,18 @@ document.getElementById('exportBackupBtn').addEventListener('click', () => {
   a.click();
   URL.revokeObjectURL(url);
   showToast('Backup baixado com sucesso!');
+}
+
+document.getElementById('exportBackupBtn').addEventListener('click', () => {
+  requirePro('backup_restore', runBackupExport);
 });
 
 const backupFileInput = document.getElementById('backupFileInput');
 document.getElementById('importBackupBtn').addEventListener('click', () => {
-  backupFileInput.value = '';
-  backupFileInput.click();
+  requirePro('backup_restore', () => {
+    backupFileInput.value = '';
+    backupFileInput.click();
+  });
 });
 
 backupFileInput.addEventListener('change', e => {
@@ -1497,7 +1833,7 @@ function buildCaixaMeiPdfBlob() {
   return new Blob([pdf], { type: 'application/pdf' });
 }
 
-document.getElementById('exportPdfBtn').addEventListener('click', () => {
+function runPdfExport() {
   const blob = buildCaixaMeiPdfBlob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -1506,6 +1842,10 @@ document.getElementById('exportPdfBtn').addEventListener('click', () => {
   a.click();
   URL.revokeObjectURL(url);
   showToast('Relatório PDF baixado com sucesso!');
+}
+
+document.getElementById('exportPdfBtn').addEventListener('click', () => {
+  requirePro('pdf_export', runPdfExport);
 });
 
 // PWA install prompt (Android/Desktop Chrome)
@@ -1531,3 +1871,4 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 }
 bindCurrencyInputs();
 renderAll();
+handlePaymentReturnAndSync();
