@@ -445,6 +445,18 @@ function renderConfig() {
     : 'Vazio usa valor automático 2026';
   const keyEl = document.getElementById('cfgGeminiKey');
   if (keyEl) keyEl.value = state.config.geminiApiKey || '';
+
+  const backupBadge = document.getElementById('backupStatusBadge');
+  if (backupBadge) {
+    if (state.config.lastBackupAt) {
+      const dt = new Date(state.config.lastBackupAt);
+      backupBadge.textContent = isNaN(dt.getTime())
+        ? 'Backup salvo'
+        : 'Último backup: ' + dt.toLocaleDateString('pt-BR') + ' ' + dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    } else {
+      backupBadge.textContent = 'Sem backup ainda';
+    }
+  }
 }
 
 function renderAll() {
@@ -1139,6 +1151,163 @@ document.getElementById('resetAllBtn').addEventListener('click', () => {
     renderAll();
     showToast('Tudo zerado! Pronto para começar do zero.');
   });
+});
+
+// Backup & Restore (.json)
+function buildBackupPayload() {
+  const safeConfig = Object.assign({}, state.config, { geminiApiKey: '' });
+  return {
+    app: 'CaixaMEI',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    data: {
+      config: safeConfig,
+      transactions: state.transactions,
+      billings: state.billings,
+      dasPaid: state.dasPaid
+    }
+  };
+}
+
+function parseAndSanitizeBackup(rawText) {
+  let parsed;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object') return null;
+
+  const source = parsed.data && typeof parsed.data === 'object' ? parsed.data : parsed;
+  if (!source || typeof source !== 'object') return null;
+  if (!Array.isArray(source.transactions) || !Array.isArray(source.billings)) return null;
+
+  const validTxTypes = ['entrada_pj', 'saida_pj', 'pessoal'];
+  const validBillStatuses = ['pendente', 'atrasado', 'pago'];
+  const today = new Date().toISOString().slice(0, 10);
+
+  const transactions = [];
+  for (let i = 0; i < source.transactions.length; i++) {
+    const t = source.transactions[i];
+    if (!t || typeof t !== 'object') return null;
+    const amount = Number(t.amount);
+    if (!validTxTypes.includes(t.type) || !Number.isFinite(amount) || amount <= 0) return null;
+    transactions.push({
+      id: Number(t.id) || (Date.now() + i),
+      type: t.type,
+      desc: String(t.desc || 'Lançamento').trim(),
+      category: String(t.category || 'Serviços').trim(),
+      amount,
+      date: typeof t.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date) ? t.date : today
+    });
+  }
+
+  const billings = [];
+  for (let i = 0; i < source.billings.length; i++) {
+    const b = source.billings[i];
+    if (!b || typeof b !== 'object') return null;
+    const amount = Number(b.amount);
+    if (!Number.isFinite(amount) || amount <= 0) return null;
+    billings.push({
+      id: Number(b.id) || (Date.now() + 10000 + i),
+      client: String(b.client || 'Cliente').trim(),
+      phone: String(b.phone || '').trim(),
+      desc: String(b.desc || 'Serviço').trim(),
+      amount,
+      status: validBillStatuses.includes(b.status) ? b.status : 'pendente'
+    });
+  }
+
+  const rawDas = Array.isArray(source.dasPaid) ? source.dasPaid : [];
+  const dasPaid = Array.from({ length: 12 }, (_, idx) => Boolean(rawDas[idx]));
+
+  const srcCfg = source.config && typeof source.config === 'object' ? source.config : {};
+  const regime = REGIMES[srcCfg.regime] ? srcCfg.regime : 'mei_110';
+  const activity = ['servicos', 'comercio', 'ambos'].includes(srcCfg.activity) ? srcCfg.activity : 'servicos';
+  const startMonthNum = Number(srcCfg.startMonth);
+  const startMonth = Number.isInteger(startMonthNum) && startMonthNum >= 0 && startMonthNum <= 11 ? startMonthNum : 0;
+  const dasNum = Number(srcCfg.dasValue);
+
+  const restoredState = {
+    config: {
+      name: String(srcCfg.name || 'CaixaMEI').trim() || 'CaixaMEI',
+      pix: String(srcCfg.pix || '').trim(),
+      dasValue: Number.isFinite(dasNum) && dasNum >= 0 ? dasNum : 86.05,
+      dasCustom: Boolean(srcCfg.dasCustom),
+      activity,
+      regime,
+      startMonth,
+      lastBackupAt: parsed.exportedAt || srcCfg.lastBackupAt || state.config.lastBackupAt || '',
+      geminiApiKey: state.config.geminiApiKey || ''
+    },
+    transactions,
+    billings,
+    dasPaid
+  };
+
+  return {
+    exportedAt: parsed.exportedAt || '',
+    state: restoredState
+  };
+}
+
+document.getElementById('exportBackupBtn').addEventListener('click', () => {
+  const payload = buildBackupPayload();
+  state.config.lastBackupAt = payload.exportedAt;
+  payload.data.config.lastBackupAt = payload.exportedAt;
+  saveState();
+  renderConfig();
+
+  const json = JSON.stringify(payload, null, 2);
+  const blob = new Blob([json], { type: 'application/json;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `backup-caixamei-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('Backup baixado com sucesso!');
+});
+
+const backupFileInput = document.getElementById('backupFileInput');
+document.getElementById('importBackupBtn').addEventListener('click', () => {
+  backupFileInput.value = '';
+  backupFileInput.click();
+});
+
+backupFileInput.addEventListener('change', e => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const result = parseAndSanitizeBackup(String(reader.result || ''));
+    backupFileInput.value = '';
+    if (!result) {
+      showToast('Arquivo de backup inválido. Use um .json gerado pelo CaixaMEI.');
+      return;
+    }
+    const txCount = result.state.transactions.length;
+    const billCount = result.state.billings.length;
+    const dateNote = result.exportedAt && !isNaN(new Date(result.exportedAt).getTime())
+      ? ` de ${new Date(result.exportedAt).toLocaleDateString('pt-BR')}`
+      : '';
+    openConfirmModal(
+      `Restaurar o backup${dateNote} com ${txCount} lançamento(s) e ${billCount} cobrança(s)? Isso vai substituir seus dados atuais.`,
+      () => {
+        state = result.state;
+        saveState();
+        renderAll();
+        showToast('Backup restaurado com sucesso!');
+      },
+      'Sim, restaurar',
+      'Restaurar backup?'
+    );
+  };
+  reader.onerror = () => {
+    backupFileInput.value = '';
+    showToast('Não foi possível ler o arquivo selecionado.');
+  };
+  reader.readAsText(file);
 });
 
 document.getElementById('exportCsvBtn').addEventListener('click', () => {

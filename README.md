@@ -1,16 +1,16 @@
 # CaixaMEI (PWA Instalável)
 
-Aplicativo web instalável (PWA) feito sob medida para **MEIs e Nanoempreendedores**, funcionando em iPhone, Android e navegador sem precisar publicar na App Store logo no início.
+Aplicativo web instalável (PWA) feito para **MEIs, Nanoempreendedores e Microempresas**, funcionando em iPhone, Android e navegador sem burocracia e com suporte offline.
 
-## Funcionalidades incluídas nesta v1
-- **Separação PJ x Pessoal:** registre entradas da empresa, despesas do negócio e gastos pessoais sem misturar os saldos.
-- **Termômetro do Teto Anual:** alterne entre **MEI (R$ 110 mil/ano)**, **MEI Clássico (R$ 81 mil/ano)** e **Nanoempreendedor (R$ 55 mil/ano)** com barra de progresso e alertas.
-- **Cobranças via Pix + WhatsApp:** cadastre valores a receber, gere mensagem pronta com sua chave Pix em 1 toque e lance automaticamente no Caixa PJ ao marcar como pago.
-- **Checklist do DAS-MEI e Resumo DASN:** acompanhe as 12 guias mensais e exporte sua movimentação em CSV.
+## Funcionalidades
+- **Separação PJ x Pessoal:** registre e edite entradas da empresa, despesas do negócio e gastos pessoais sem misturar os saldos.
+- **Termômetro do Teto Anual:** alterne entre **MEI (R$ 110 mil/ano)**, **MEI Clássico (R$ 81 mil/ano)**, **Nanoempreendedor (R$ 55 mil/ano)**, **MEI Caminhoneiro (R$ 251,6 mil/ano)** e **Microempresa — ME (R$ 360 mil/ano)**, com cálculo proporcional pelo mês de abertura do CNPJ.
+- **Cobranças via Pix + WhatsApp:** cadastre e edite valores a receber, gere mensagem pronta com sua chave Pix em 1 toque e lance automaticamente no Caixa PJ ao marcar como pago.
+- **Leitor de Nota / Recibo (IA):** leia fotos de cupons e comprovantes com Gemini Vision (opcional) ou preencha manualmente.
+- **Calculadora e Checklist DAS-MEI 2026 + DASN:** acompanhe as 12 guias mensais, personalize o valor em Ajustes quando precisar e exporte relatórios em **PDF** e **CSV**.
+- **Backup e Restauração (.json):** baixe uma cópia de segurança dos seus dados para trocar de celular e restaure com confirmação quando quiser.
 - **Modo Offline (PWA):** funciona mesmo sem internet e salva os dados no próprio aparelho (`localStorage`).
 
-## Como colocar no ar de graça e instalar no celular
-1. Arraste a pasta `caixa-mei` para o **Netlify Drop** (`app.netlify.com/drop`) ou publique no **Vercel** / **Firebase Hosting**.
-2. Abra o link gerado no celular:
-   - **iPhone (Safari):** toque em **Compartilhar** → **Adicionar à Tela de Início**.
-   - **Android (Chrome):** toque em **⋮** → **Instalar aplicativo**.
+## Como instalar no celular
+- **iPhone (Safari):** toque em **Compartilhar** → **Adicionar à Tela de Início**.
+- **Android (Chrome):** toque em **⋮** → **Instalar aplicativo**.
