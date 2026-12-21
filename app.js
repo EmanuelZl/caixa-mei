@@ -1,0 +1,1054 @@
+const STORAGE_KEY = 'caixamei_pwa_v1';
+
+const REGIMES = {
+  mei_110: { label: 'MEI — Limite R$ 110.000,00/ano', limit: 110000 },
+  mei_81: { label: 'MEI Clássico — Limite R$ 81.000,00/ano', limit: 81000 },
+  nano_55: { label: 'Nanoempreendedor — Limite R$ 55.000,00/ano', limit: 55000 },
+  mei_caminhoneiro: { label: 'MEI Caminhoneiro — Limite R$ 251.600,00/ano', limit: 251600 },
+  me_360: { label: 'Microempresa (ME) — Limite R$ 360.000,00/ano', limit: 360000 }
+};
+
+const DAS_2026 = {
+  padrao: {
+    comercio: { total: 82.05, detail: 'INSS 5% (R$ 81,05) + ICMS (R$ 1,00)' },
+    servicos: { total: 86.05, detail: 'INSS 5% (R$ 81,05) + ISS (R$ 5,00)' },
+    ambos: { total: 87.05, detail: 'INSS 5% (R$ 81,05) + ICMS (R$ 1) + ISS (R$ 5)' }
+  },
+  caminhoneiro: {
+    comercio: { total: 195.52, detail: 'INSS 12% (R$ 194,52) + ICMS (R$ 1,00)' },
+    servicos: { total: 199.52, detail: 'INSS 12% (R$ 194,52) + ISS (R$ 5,00)' },
+    ambos: { total: 200.52, detail: 'INSS 12% (R$ 194,52) + ICMS (R$ 1) + ISS (R$ 5)' }
+  }
+};
+
+function getDasInfo() {
+  const regime = state.config.regime || 'mei_110';
+  const activity = state.config.activity || 'servicos';
+  if (regime === 'nano_55') {
+    return { total: 0, detail: 'Isento de DAS-MEI (Pessoa Física)', notice: 'Nanoempreendedor atua como Pessoa Física e não paga guia DAS-MEI.' };
+  }
+  if (regime === 'me_360') {
+    return { total: state.config.dasValue || 0, detail: 'Percentual sobre faturamento mensal', notice: 'Na Microempresa (ME), o DAS varia conforme o faturamento do mês.' };
+  }
+  const table = regime === 'mei_caminhoneiro' ? DAS_2026.caminhoneiro : DAS_2026.padrao;
+  const entry = table[activity] || table.servicos;
+  return { total: entry.total, detail: entry.detail, notice: '' };
+}
+
+const MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+
+function defaultState() {
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    config: {
+      name: 'CaixaMEI — Meu Negócio',
+      pix: 'meunegocio@pix.com.br',
+      dasValue: 86.05,
+      activity: 'servicos',
+      regime: 'mei_110',
+      geminiApiKey: ''
+    },
+    transactions: [
+      { id: 1, type: 'entrada_pj', desc: 'Serviço mensal — Clínica Sorriso', category: 'Serviços', amount: 4200, date: today },
+      { id: 2, type: 'entrada_pj', desc: 'Venda de kit instalação — Loja Central', category: 'Comércio / Vendas', amount: 1850, date: today },
+      { id: 3, type: 'entrada_pj', desc: 'Consultoria técnica — Mercado Bom Preço', category: 'Serviços', amount: 3100, date: today },
+      { id: 4, type: 'saida_pj', desc: 'Compra de ferramentas e insumos', category: 'Material / Insumo', amount: 680, date: today },
+      { id: 5, type: 'saida_pj', desc: 'Combustível visitas técnicas', category: 'Transporte / Combustível', amount: 240, date: today },
+      { id: 6, type: 'pessoal', desc: 'Supermercado da família', category: 'Despesa Pessoal', amount: 520, date: today }
+    ],
+    billings: [
+      { id: 101, client: 'Fernanda Costa', phone: '11988887777', desc: 'Manutenção preventiva', amount: 450, status: 'atrasado' },
+      { id: 102, client: 'Padaria Pão Quente', phone: '11977776666', desc: 'Instalação elétrica', amount: 1200, status: 'pendente' },
+      { id: 103, client: 'Lucas Mendes', phone: '11966665555', desc: 'Revisão técnica', amount: 320, status: 'pago' }
+    ],
+    dasPaid: [true, true, true, true, true, true, true, true, true, true, true, false]
+  };
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : defaultState();
+  } catch {
+    return defaultState();
+  }
+}
+
+let state = loadState();
+let currentTab = 'resumo';
+let currentFilter = 'todos';
+let deferredPrompt = null;
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function fmtBRL(value) {
+  return Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+function fmtInputBRL(value) {
+  return Number(value || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function parseBRL(str) {
+  if (typeof str === 'number') return str;
+  const cleaned = String(str || '').replace(/\./g, '').replace(',', '.').replace(/[^0-9.-]/g, '');
+  const num = parseFloat(cleaned);
+  return isNaN(num) ? NaN : num;
+}
+
+function formatBRLWhileTyping(raw) {
+  const cleaned = String(raw || '').replace(/[^\d,]/g, '');
+  if (!cleaned) return '';
+  const parts = cleaned.split(',');
+  let intPart = parts[0].replace(/^0+(?=\d)/, '');
+  if (!intPart && parts.length > 1) intPart = '0';
+  const intFormatted = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  if (parts.length > 1) {
+    return intFormatted + ',' + parts.slice(1).join('').slice(0, 2);
+  }
+  return intFormatted;
+}
+
+function bindCurrencyInputs() {
+  document.querySelectorAll('.brl-input').forEach(input => {
+    input.addEventListener('input', () => {
+      input.value = formatBRLWhileTyping(input.value);
+    });
+    input.addEventListener('blur', () => {
+      const val = parseBRL(input.value);
+      if (!isNaN(val) && input.value.trim() !== '') {
+        input.value = fmtInputBRL(val);
+      }
+    });
+  });
+}
+
+function escapeHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, m => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[m]));
+}
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+}
+
+function renderTabs() {
+  document.querySelectorAll('.nav-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.tab === currentTab);
+  });
+  document.querySelectorAll('.tab-panel').forEach(panel => {
+    panel.classList.toggle('active', panel.id === 'tab-' + currentTab);
+  });
+}
+
+function renderSummary() {
+  document.getElementById('bizTitle').textContent = state.config.name;
+  const regimeKey = state.config.regime || 'mei_110';
+  document.getElementById('regimeSelect').value = regimeKey;
+  const regime = REGIMES[regimeKey] || REGIMES.mei_110;
+
+  const entradasPj = state.transactions.filter(t => t.type === 'entrada_pj').reduce((s, t) => s + t.amount, 0);
+  const saidasPj = state.transactions.filter(t => t.type === 'saida_pj').reduce((s, t) => s + t.amount, 0);
+  const pessoal = state.transactions.filter(t => t.type === 'pessoal').reduce((s, t) => s + t.amount, 0);
+  const lucroPj = entradasPj - saidasPj;
+
+  const now = new Date();
+  const currentMonthIdx = now.getMonth();
+  const currentMonthKey = `${now.getFullYear()}-${String(currentMonthIdx + 1).padStart(2, '0')}`;
+  const startMonthIdx = Number(state.config.startMonth || 0);
+  const startSel = document.getElementById('startMonthSelect');
+  if (startSel) startSel.value = String(startMonthIdx);
+
+  const activeMonthsInYear = Math.max(1, 12 - startMonthIdx);
+  const proportionalLimit = (regime.limit / 12) * activeMonthsInYear;
+  const monthlyCap = regime.limit / 12;
+  const faturadoMes = state.transactions
+    .filter(t => t.type === 'entrada_pj' && String(t.date || '').startsWith(currentMonthKey))
+    .reduce((s, t) => s + t.amount, 0);
+  const saldoMensal = monthlyCap - faturadoMes;
+
+  const pct = Math.min(100, (entradasPj / proportionalLimit) * 100);
+  const restante = Math.max(0, proportionalLimit - entradasPj);
+
+  const limitInfo = startMonthIdx > 0
+    ? `Teto proporcional (${activeMonthsInYear}m): ${fmtBRL(proportionalLimit)}`
+    : regime.label;
+  document.getElementById('regimeLabel').textContent = `${limitInfo} • ${MONTHS[currentMonthIdx]}/${now.getFullYear()}`;
+  document.getElementById('tetoFaturado').textContent = fmtBRL(entradasPj);
+  document.getElementById('tetoRestante').textContent = fmtBRL(restante);
+
+  const mediaEl = document.getElementById('tetoMedia');
+  if (saldoMensal >= 0) {
+    document.getElementById('tetoMediaLabel').textContent = `Cota de ${MONTHS[currentMonthIdx]} (teto ${fmtBRL(monthlyCap)})`;
+    mediaEl.textContent = fmtBRL(saldoMensal) + ' livre';
+    mediaEl.className = 'text-success';
+  } else {
+    document.getElementById('tetoMediaLabel').textContent = `Cota de ${MONTHS[currentMonthIdx]} (teto ${fmtBRL(monthlyCap)})`;
+    mediaEl.textContent = `Excedeu ${fmtBRL(Math.abs(saldoMensal))}`;
+    mediaEl.className = 'text-danger';
+  }
+
+  const bar = document.getElementById('tetoBar');
+  const badge = document.getElementById('tetoBadge');
+  bar.style.width = pct.toFixed(1) + '%';
+
+  if (entradasPj > proportionalLimit) {
+    bar.style.background = 'var(--danger)';
+    badge.style.background = 'var(--danger)';
+    badge.style.color = '#fff';
+    badge.textContent = regimeKey === 'nano_55' ? 'Estourado — Migrar p/ MEI!' : 'Teto ultrapassado!';
+  } else if (pct >= 90) {
+    bar.style.background = 'var(--danger)';
+    badge.style.background = 'var(--danger)';
+    badge.style.color = '#fff';
+    badge.textContent = pct.toFixed(1) + '% — Atenção!';
+  } else if (pct >= 70) {
+    bar.style.background = 'var(--warning)';
+    badge.style.background = 'var(--warning)';
+    badge.style.color = '#fff';
+    badge.textContent = pct.toFixed(1) + '% — Alerta';
+  } else {
+    bar.style.background = 'var(--success)';
+    badge.style.background = 'var(--success)';
+    badge.style.color = '#fff';
+    badge.textContent = pct.toFixed(1) + '% — Seguro';
+  }
+
+  document.getElementById('kpiEntradas').textContent = fmtBRL(entradasPj);
+  document.getElementById('kpiSaidasPj').textContent = fmtBRL(saidasPj);
+  document.getElementById('kpiLucro').textContent = fmtBRL(lucroPj);
+  document.getElementById('kpiPessoal').textContent = fmtBRL(pessoal);
+
+  document.querySelectorAll('.chip').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.filter === currentFilter);
+  });
+
+  const listEl = document.getElementById('txList');
+  const filtered = currentFilter === 'todos'
+    ? state.transactions
+    : state.transactions.filter(t => t.type === currentFilter);
+
+  if (!filtered.length) {
+    listEl.innerHTML = '<p class="help-text">Nenhum lançamento neste filtro.</p>';
+    return;
+  }
+
+  const metaMap = {
+    entrada_pj: { label: 'Entrada PJ', sign: '+', cls: 'text-success' },
+    saida_pj: { label: 'Despesa PJ', sign: '-', cls: 'text-danger' },
+    pessoal: { label: 'Pessoal', sign: '-', cls: 'text-warning' }
+  };
+
+  listEl.innerHTML = filtered.slice().reverse().map(t => {
+    const meta = metaMap[t.type];
+    return `
+      <div class="tx-item">
+        <div class="tx-main">
+          <strong>${escapeHtml(t.desc)}</strong>
+          <span>${meta.label} • ${escapeHtml(t.category)} • ${t.date}</span>
+        </div>
+        <div class="tx-right">
+          <span class="tx-amount ${meta.cls}">${meta.sign} ${fmtBRL(t.amount)}</span>
+          <button type="button" class="btn-link" onclick="deleteTx(${t.id})" aria-label="Remover">✕</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function renderBillings() {
+  const pendentes = state.billings.filter(b => b.status !== 'pago').reduce((s, b) => s + b.amount, 0);
+  document.getElementById('totalReceberBadge').textContent = 'A receber: ' + fmtBRL(pendentes);
+
+  const list = document.getElementById('billingList');
+  if (!state.billings.length) {
+    list.innerHTML = '<p class="help-text">Nenhuma cobrança cadastrada.</p>';
+    return;
+  }
+
+  const labels = { atrasado: 'Atrasado', pendente: 'Pendente', pago: 'Pago' };
+
+  list.innerHTML = state.billings.map(b => `
+    <div class="billing-item">
+      <div>
+        <strong>${escapeHtml(b.client)}</strong>
+        <span class="badge badge-neutral">${labels[b.status]}</span>
+        <div class="eyebrow">${escapeHtml(b.desc)} • <strong>${fmtBRL(b.amount)}</strong></div>
+      </div>
+      <div class="action-row">
+        ${b.status !== 'pago' ? `
+          <button type="button" class="btn btn-primary" onclick="prepareWhatsApp(${b.id})">Cobrar WhatsApp</button>
+          <button type="button" class="btn btn-outline" onclick="markPaid(${b.id})">Pago</button>
+        ` : ''}
+        <button type="button" class="btn-link" onclick="deleteBilling(${b.id})" aria-label="Excluir">✕</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderDas() {
+  const info = getDasInfo();
+  const actEl = document.getElementById('dasActivitySelect');
+  if (actEl) actEl.value = state.config.activity || 'servicos';
+
+  document.getElementById('dasCalcTotal').textContent = info.total > 0 ? fmtBRL(info.total) + '/mês' : 'Isento / Variável';
+  document.getElementById('dasCalcBreakdown').textContent = info.detail;
+
+  const noticeEl = document.getElementById('dasNotice');
+  if (info.notice) {
+    noticeEl.textContent = info.notice;
+    noticeEl.classList.remove('hidden');
+  } else {
+    noticeEl.classList.add('hidden');
+  }
+
+  const paidCount = state.dasPaid.filter(Boolean).length;
+  document.getElementById('dasProgressText').textContent = `${paidCount}/12 pagas`;
+
+  const displayValue = info.total > 0 ? fmtBRL(info.total) : 'Variável';
+  document.getElementById('dasGrid').innerHTML = MONTHS.map((m, idx) => {
+    const paid = state.dasPaid[idx];
+    return `
+      <button type="button" class="das-card ${paid ? 'paid' : ''}" onclick="toggleDas(${idx})">
+        <div class="das-head">
+          <span>${m}</span>
+          <span class="${paid ? 'text-success' : 'text-warning'}">${paid ? 'Pago ✓' : 'Aberto'}</span>
+        </div>
+        <div class="das-sub">Venc. 20/${String(idx + 1).padStart(2, '0')} • ${displayValue}</div>
+      </button>`;
+  }).join('');
+
+  const servicos = state.transactions
+    .filter(t => t.type === 'entrada_pj' && t.category === 'Serviços')
+    .reduce((s, t) => s + t.amount, 0);
+  const comercio = state.transactions
+    .filter(t => t.type === 'entrada_pj' && t.category !== 'Serviços')
+    .reduce((s, t) => s + t.amount, 0);
+
+  document.getElementById('dasnServicos').textContent = fmtBRL(servicos);
+  document.getElementById('dasnComercio').textContent = fmtBRL(comercio);
+  document.getElementById('dasnTotal').textContent = fmtBRL(servicos + comercio);
+}
+
+function renderConfig() {
+  document.getElementById('cfgName').value = state.config.name;
+  document.getElementById('cfgPix').value = state.config.pix;
+  document.getElementById('cfgDasValue').value = fmtInputBRL(state.config.dasValue);
+  const keyEl = document.getElementById('cfgGeminiKey');
+  if (keyEl) keyEl.value = state.config.geminiApiKey || '';
+}
+
+function renderAll() {
+  renderTabs();
+  renderSummary();
+  renderBillings();
+  renderDas();
+  renderConfig();
+}
+
+let pendingDeleteAction = null;
+const confirmModal = document.getElementById('confirmModal');
+const confirmMessage = document.getElementById('confirmMessage');
+
+function openConfirmModal(message, onConfirm) {
+  confirmMessage.textContent = message;
+  pendingDeleteAction = onConfirm;
+  confirmModal.classList.remove('hidden');
+}
+
+function closeConfirmModal() {
+  pendingDeleteAction = null;
+  confirmModal.classList.add('hidden');
+}
+
+document.getElementById('confirmCancelBtn').addEventListener('click', closeConfirmModal);
+document.getElementById('confirmOkBtn').addEventListener('click', () => {
+  if (typeof pendingDeleteAction === 'function') pendingDeleteAction();
+  closeConfirmModal();
+});
+
+window.deleteTx = function(id) {
+  const tx = state.transactions.find(t => t.id === id);
+  const label = tx ? `"${tx.desc}" (${fmtBRL(tx.amount)})` : 'este lançamento';
+  openConfirmModal(`Você deseja apagar ${label}?`, () => {
+    state.transactions = state.transactions.filter(t => t.id !== id);
+    saveState();
+  renderAll();
+    showToast('Lançamento apagado.');
+  });
+};
+
+window.markPaid = function(id) {
+  const b = state.billings.find(x => x.id === id);
+  if (!b || b.status === 'pago') return;
+  b.status = 'pago';
+  state.transactions.push({
+    id: Date.now(),
+    type: 'entrada_pj',
+    desc: `${b.desc} — ${b.client}`,
+    category: 'Serviços',
+    amount: b.amount,
+    date: new Date().toISOString().slice(0, 10)
+  });
+  saveState();
+  renderAll();
+  showToast('Pagamento lançado no Caixa PJ!');
+};
+
+window.deleteBilling = function(id) {
+  const b = state.billings.find(x => x.id === id);
+  const label = b ? `a cobrança de "${b.client}" (${fmtBRL(b.amount)})` : 'esta cobrança';
+  openConfirmModal(`Você deseja apagar ${label}?`, () => {
+    state.billings = state.billings.filter(x => x.id !== id);
+    saveState();
+    renderBillings();
+    showToast('Cobrança apagada.');
+  });
+};
+
+window.prepareWhatsApp = function(id) {
+  const b = state.billings.find(x => x.id === id);
+  if (!b) return;
+  const text = `Olá ${b.client}, tudo bem? Passando para lembrar do pagamento referente a "${b.desc}" no valor de ${fmtBRL(b.amount)}.\n\nChave Pix para pagamento:\n${state.config.pix}\n\nQualquer dúvida, estou à disposição! — ${state.config.name}`;
+  const digits = (b.phone || '').replace(/\D/g, '');
+  const phone = digits.startsWith('55') ? digits : (digits ? '55' + digits : '');
+
+  document.getElementById('msgPreviewText').textContent = text;
+  document.getElementById('waDirectLink').href = `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
+  document.getElementById('msgPreviewBox').classList.remove('hidden');
+  document.getElementById('msgPreviewBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+};
+
+window.toggleDas = function(idx) {
+  state.dasPaid[idx] = !state.dasPaid[idx];
+  saveState();
+  renderDas();
+  showToast(state.dasPaid[idx] ? `DAS de ${MONTHS[idx]} marcado como pago.` : `DAS de ${MONTHS[idx]} reaberto.`);
+};
+
+// Navigation & Filters
+document.querySelectorAll('.nav-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    currentTab = btn.dataset.tab;
+    renderTabs();
+  });
+});
+
+document.querySelectorAll('.chip').forEach(btn => {
+  btn.addEventListener('click', () => {
+    currentFilter = btn.dataset.filter;
+    renderSummary();
+  });
+});
+
+document.getElementById('regimeSelect').addEventListener('change', e => {
+  state.config.regime = e.target.value;
+  const info = getDasInfo();
+  if (info.total > 0) state.config.dasValue = info.total;
+  saveState();
+  renderAll();
+  showToast('Faixa e DAS 2026 atualizados.');
+});
+
+document.getElementById('startMonthSelect').addEventListener('change', e => {
+  state.config.startMonth = Number(e.target.value) || 0;
+  saveState();
+  renderSummary();
+  showToast('Mês de abertura do CNPJ atualizado!');
+});
+
+document.getElementById('dasActivitySelect').addEventListener('change', e => {
+  state.config.activity = e.target.value;
+  const info = getDasInfo();
+  if (info.total > 0) state.config.dasValue = info.total;
+  saveState();
+  renderAll();
+  showToast('DAS 2026 recalculado!');
+});
+
+// Modal
+const modal = document.getElementById('txModal');
+function openModal() {
+  document.getElementById('txDate').value = new Date().toISOString().slice(0, 10);
+  modal.classList.remove('hidden');
+}
+function closeModal() {
+  modal.classList.add('hidden');
+}
+
+document.getElementById('openModalBtn').addEventListener('click', openModal);
+document.getElementById('closeModalBtn').addEventListener('click', closeModal);
+document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+
+// AI Receipt Scanner (Gemini Interactions API + Manual Fill)
+const scanModal = document.getElementById('scanModal');
+const scanPreviewWrap = document.getElementById('scanPreviewWrap');
+const scanResultForm = document.getElementById('scanResultForm');
+const scanThumb = document.getElementById('scanThumb');
+
+function openScanModal() {
+  scanPreviewWrap.classList.add('hidden');
+  scanResultForm.classList.add('hidden');
+  scanThumb.classList.add('hidden');
+  document.getElementById('receiptFileInput').value = '';
+  scanModal.classList.remove('hidden');
+}
+
+function closeScanModal() {
+  scanModal.classList.add('hidden');
+}
+
+function fillScanForm(data, subtitle, isError) {
+  const titleEl = document.getElementById('scanStatusTitle');
+  const subEl = document.getElementById('scanStatusSub');
+  titleEl.textContent = isError ? 'Não foi possível ler automaticamente' : 'Nota lida com sucesso!';
+  subEl.textContent = subtitle || 'Confira os dados antes de confirmar.';
+  const radio = document.querySelector(`input[name="scanType"][value="${data.type}"]`);
+  if (radio) radio.checked = true;
+  document.getElementById('scanDesc').value = data.desc || 'Nota fiscal';
+  const numAmount = Number(data.amount || 0);
+  document.getElementById('scanAmount').value = numAmount > 0 ? fmtInputBRL(numAmount) : '';
+  document.getElementById('scanAmount').placeholder = 'Digite o valor (ex: 50,00)';
+  document.getElementById('scanCategory').value = data.category || 'Material / Insumo';
+  document.getElementById('scanDate').value = data.date || new Date().toISOString().slice(0, 10);
+  scanResultForm.classList.remove('hidden');
+  if (numAmount <= 0) {
+    setTimeout(() => document.getElementById('scanAmount').focus(), 100);
+  }
+}
+
+function compressImageDataUrl(dataUrl) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 1280;
+      let w = img.width;
+      let h = img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+        else { w = Math.round((w * maxDim) / h); h = maxDim; }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      const out = canvas.toDataURL('image/jpeg', 0.82);
+      resolve({ base64: out.split(',')[1], mimeType: 'image/jpeg' });
+    };
+    img.onerror = () => {
+      const parts = String(dataUrl).split(',');
+      const mimeMatch = parts[0].match(/data:([^;]+);/);
+      resolve({ base64: parts[1] || '', mimeType: mimeMatch ? mimeMatch[1] : 'image/jpeg' });
+    };
+    img.src = dataUrl;
+  });
+}
+
+function extractInteractionText(payload) {
+  if (!payload || typeof payload !== 'object') return '';
+  if (typeof payload.output_text === 'string' && payload.output_text.trim()) {
+    return payload.output_text;
+  }
+  if (Array.isArray(payload.steps)) {
+    const texts = [];
+    for (const step of payload.steps) {
+      if (Array.isArray(step.content)) {
+        for (const part of step.content) {
+          if (part && part.type === 'text' && typeof part.text === 'string') {
+            texts.push(part.text);
+          }
+        }
+      } else if (typeof step.text === 'string') {
+        texts.push(step.text);
+      }
+    }
+    if (texts.length) return texts.join('\n');
+  }
+  if (Array.isArray(payload.outputs)) {
+    const texts = payload.outputs
+      .filter(o => o && o.type === 'text' && typeof o.text === 'string')
+      .map(o => o.text);
+    if (texts.length) return texts.join('\n');
+  }
+  return '';
+}
+
+async function analyzeReceiptWithGemini(base64Data, mimeType) {
+  const apiKey = (state.config.geminiApiKey || '').trim();
+  const today = new Date().toISOString().slice(0, 10);
+  const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
+  let lastError = 'Erro desconhecido na API Gemini';
+
+  for (const modelName of modelsToTry) {
+    const response = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey
+      },
+      body: JSON.stringify({
+        model: modelName,
+        store: false,
+        input: [
+          {
+            type: 'text',
+            text: `Analise esta foto de nota fiscal, cupom ou comprovante Pix brasileiro. Extraia em português: tipo ("entrada_pj" se for recebimento/venda/Pix recebido, "saida_pj" se for compra de material/insumo/combustível/despesa do negócio, ou "pessoal" se for gasto doméstico pessoal), descrição curta com nome do estabelecimento ou pagador, valor total numérico em reais (ex: 125.50), categoria exata dentre ["Serviços","Comércio / Vendas","Material / Insumo","Transporte / Combustível","Retirada / Pró-labore","Despesa Pessoal"], e data no formato YYYY-MM-DD (se não visível, use ${today}).`
+          },
+          {
+            type: 'image',
+            data: base64Data,
+            mime_type: mimeType || 'image/jpeg'
+          }
+        ],
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              type: { type: 'string', enum: ['entrada_pj', 'saida_pj', 'pessoal'] },
+              desc: { type: 'string' },
+              amount: { type: 'number' },
+              category: {
+                type: 'string',
+                enum: ['Serviços', 'Comércio / Vendas', 'Material / Insumo', 'Transporte / Combustível', 'Retirada / Pró-labore', 'Despesa Pessoal']
+              },
+              date: { type: 'string' }
+            },
+            required: ['type', 'desc', 'amount', 'category', 'date']
+          }
+        }
+      })
+    });
+
+    if (!response.ok) {
+      let detail = '';
+      try {
+        const errJson = await response.json();
+        detail = errJson.error && errJson.error.message ? errJson.error.message : '';
+      } catch {
+        detail = '';
+      }
+      lastError = `Erro ${response.status}${detail ? ': ' + detail.slice(0, 120) : ''}`;
+      if ([404, 429, 500, 502, 503, 504].includes(response.status)) {
+        continue;
+      }
+      throw new Error(lastError);
+    }
+
+    const payload = await response.json();
+    let rawText = extractInteractionText(payload).trim();
+    rawText = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    if (!rawText) {
+      lastError = 'Resposta vazia do modelo ' + modelName;
+      continue;
+    }
+    return JSON.parse(rawText);
+  }
+
+  throw new Error(lastError);
+}
+
+document.getElementById('openScanBtn').addEventListener('click', openScanModal);
+document.getElementById('closeScanBtn').addEventListener('click', closeScanModal);
+document.getElementById('cancelScanBtn').addEventListener('click', closeScanModal);
+
+document.getElementById('manualFillBtn').addEventListener('click', () => {
+  scanThumb.classList.add('hidden');
+  scanPreviewWrap.classList.add('hidden');
+  const radio = document.querySelector('input[name="scanType"][value="saida_pj"]');
+  if (radio) radio.checked = true;
+  document.getElementById('scanDesc').value = '';
+  document.getElementById('scanAmount').value = '';
+  document.getElementById('scanAmount').placeholder = 'Digite o valor (ex: 150,00)';
+  document.getElementById('scanCategory').value = 'Serviços';
+  document.getElementById('scanDate').value = new Date().toISOString().slice(0, 10);
+  scanResultForm.classList.remove('hidden');
+  setTimeout(() => document.getElementById('scanDesc').focus(), 80);
+});
+
+document.getElementById('receiptFileInput').addEventListener('change', e => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const dataUrl = reader.result;
+    scanThumb.src = dataUrl;
+    scanThumb.classList.remove('hidden');
+    scanPreviewWrap.classList.remove('hidden');
+    scanResultForm.classList.add('hidden');
+    document.getElementById('scanStatusTitle').textContent = 'Lendo foto da nota com IA...';
+
+    const apiKey = (state.config.geminiApiKey || '').trim();
+    if (apiKey) {
+      document.getElementById('scanStatusSub').textContent = 'Enviando imagem para Gemini Vision...';
+      try {
+        const compressed = await compressImageDataUrl(dataUrl);
+        const parsed = await analyzeReceiptWithGemini(compressed.base64, compressed.mimeType);
+        fillScanForm(parsed, 'Extraído automaticamente via Gemini Vision — revise e salve.', false);
+      } catch (err) {
+        fillScanForm(
+          { type: 'saida_pj', desc: 'Cupom Fiscal', amount: 0, category: 'Material / Insumo' },
+          err.message + ' — digite o valor abaixo para lançar manualmente.',
+          true
+        );
+      }
+    } else {
+      document.getElementById('scanStatusSub').textContent = 'Modo demonstração (adicione uma chave Gemini em Ajustes para leitura real)...';
+      const cleanName = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
+      setTimeout(() => {
+        fillScanForm({
+          type: 'saida_pj',
+          desc: cleanName ? `Nota: ${cleanName}` : 'Cupom Fiscal Escaneado',
+          amount: 129.90,
+          category: 'Material / Insumo'
+        }, 'Modo demonstração — informe sua chave Gemini em Ajustes para OCR real.', false);
+      }, 650);
+    }
+  };
+  reader.readAsDataURL(file);
+});
+
+document.getElementById('scanResultForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const type = document.querySelector('input[name="scanType"]:checked').value;
+  const desc = document.getElementById('scanDesc').value.trim();
+  const amount = parseBRL(document.getElementById('scanAmount').value);
+  const category = document.getElementById('scanCategory').value;
+  const date = document.getElementById('scanDate').value;
+  if (!desc) {
+    showToast('Informe uma descrição para a nota.');
+    document.getElementById('scanDesc').focus();
+    return;
+  }
+  if (isNaN(amount) || amount <= 0) {
+    showToast('Digite um valor maior que R$ 0,00 para confirmar!');
+    document.getElementById('scanAmount').focus();
+    return;
+  }
+
+  state.transactions.push({ id: Date.now(), type, desc, category, amount, date });
+  saveState();
+  closeScanModal();
+  renderAll();
+  showToast('Nota lançada no Caixa!');
+});
+
+document.getElementById('txForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const type = document.querySelector('input[name="txType"]:checked').value;
+  const desc = document.getElementById('txDesc').value.trim();
+  const amount = parseBRL(document.getElementById('txAmount').value);
+  const category = document.getElementById('txCategory').value;
+  const date = document.getElementById('txDate').value;
+  if (!desc || isNaN(amount) || amount <= 0) return;
+
+  state.transactions.push({ id: Date.now(), type, desc, category, amount, date });
+  saveState();
+  e.target.reset();
+  closeModal();
+  renderAll();
+  showToast('Lançamento salvo!');
+});
+
+document.getElementById('billingForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const client = document.getElementById('billClient').value.trim();
+  const phone = document.getElementById('billPhone').value.trim();
+  const desc = document.getElementById('billDesc').value.trim();
+  const amount = parseBRL(document.getElementById('billAmount').value);
+  if (!client || !desc || isNaN(amount) || amount <= 0) return;
+
+  state.billings.unshift({ id: Date.now(), client, phone, desc, amount, status: 'pendente' });
+  saveState();
+  e.target.reset();
+  renderBillings();
+  showToast('Cobrança cadastrada!');
+});
+
+document.getElementById('closeMsgPreview').addEventListener('click', () => {
+  document.getElementById('msgPreviewBox').classList.add('hidden');
+});
+
+document.getElementById('copyMsgBtn').addEventListener('click', async () => {
+  const text = document.getElementById('msgPreviewText').textContent;
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast('Mensagem copiada!');
+  } catch {
+    showToast('Copie o texto exibido acima.');
+  }
+});
+
+document.getElementById('configForm').addEventListener('submit', e => {
+  e.preventDefault();
+  state.config.name = document.getElementById('cfgName').value.trim() || 'CaixaMEI';
+  state.config.pix = document.getElementById('cfgPix').value.trim();
+  state.config.dasValue = parseBRL(document.getElementById('cfgDasValue').value) || 86.05;
+  const keyEl = document.getElementById('cfgGeminiKey');
+  if (keyEl) state.config.geminiApiKey = keyEl.value.trim();
+  saveState();
+  renderAll();
+  showToast('Configurações salvas!');
+});
+
+document.getElementById('resetDemoBtn').addEventListener('click', () => {
+  state = defaultState();
+  saveState();
+  renderAll();
+  showToast('Dados de exemplo restaurados.');
+});
+
+document.getElementById('resetAllBtn').addEventListener('click', () => {
+  openConfirmModal('Você deseja zerar TODOS os lançamentos, cobranças e marcações do DAS para começar do zero?', () => {
+    state = {
+      config: {
+        name: 'CaixaMEI',
+        pix: '',
+        dasValue: 86.05,
+        activity: 'servicos',
+        regime: 'mei_110',
+        geminiApiKey: state.config.geminiApiKey || ''
+      },
+      transactions: [],
+      billings: [],
+      dasPaid: Array(12).fill(false)
+    };
+    saveState();
+  renderAll();
+    showToast('Tudo zerado! Pronto para começar do zero.');
+  });
+});
+
+document.getElementById('exportCsvBtn').addEventListener('click', () => {
+  const header = 'Data,Tipo,Categoria,Descricao,Valor\n';
+  const rows = state.transactions.map(t =>
+    `${t.date},${t.type},"${t.category.replace(/"/g, '""')}","${t.desc.replace(/"/g, '""')}",${t.amount.toFixed(2)}`
+  ).join('\n');
+  const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'relatorio-caixamei.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('Planilha CSV exportada!');
+});
+
+function pdfEscape(str) {
+  return String(str || '')
+    .replace(/[\u2013\u2014\u2022]/g, '-')
+    .replace(/\u2713/g, 'OK')
+    .replace(/\\/g, '\\\\')
+    .replace(/\(/g, '\\(')
+    .replace(/\)/g, '\\)')
+    .replace(/[^\x20-\x7E]/g, ch => {
+      const code = ch.charCodeAt(0);
+      if (code >= 128 && code <= 255) {
+        return '\\' + code.toString(8).padStart(3, '0');
+      }
+      return '?';
+    });
+}
+
+function buildCaixaMeiPdfBlob() {
+  const regimeKey = state.config.regime || 'mei_110';
+  const regime = REGIMES[regimeKey] || REGIMES.mei_110;
+  const dasInfo = getDasInfo();
+  const entradasPj = state.transactions.filter(t => t.type === 'entrada_pj').reduce((s, t) => s + t.amount, 0);
+  const saidasPj = state.transactions.filter(t => t.type === 'saida_pj').reduce((s, t) => s + t.amount, 0);
+  const pessoal = state.transactions.filter(t => t.type === 'pessoal').reduce((s, t) => s + t.amount, 0);
+  const lucroPj = entradasPj - saidasPj;
+  const servicos = state.transactions.filter(t => t.type === 'entrada_pj' && t.category === 'Serviços').reduce((s, t) => s + t.amount, 0);
+  const comercio = state.transactions.filter(t => t.type === 'entrada_pj' && t.category !== 'Serviços').reduce((s, t) => s + t.amount, 0);
+  const dasPaidCount = state.dasPaid.filter(Boolean).length;
+  const todayBr = new Date().toLocaleDateString('pt-BR');
+
+  const pages = [];
+  let cmds = [];
+  let y = 780;
+
+  function addText(x, posY, text, size, bold, rgb) {
+    const font = bold ? 'F2' : 'F1';
+    const color = rgb || '0.08 0.12 0.16';
+    cmds.push(`BT /${font} ${size} Tf ${color} rg 1 0 0 1 ${x} ${posY} Tm (${pdfEscape(text)}) Tj ET`);
+  }
+
+  function addRect(x, posY, w, h, fillRgb, strokeRgb) {
+    if (fillRgb) cmds.push(`${fillRgb} rg`);
+    if (strokeRgb) cmds.push(`${strokeRgb} RG 0.6 w`);
+    cmds.push(`${x} ${posY} ${w} ${h} re ${fillRgb && strokeRgb ? 'B' : (fillRgb ? 'f' : 'S')}`);
+  }
+
+  function finishPage() {
+    const pageNum = pages.length + 1;
+    addText(40, 26, `Gerado pelo CaixaMEI em ${todayBr}`, 8.5, false, '0.45 0.5 0.55');
+    addText(510, 26, `Pagina ${pageNum}`, 8.5, false, '0.45 0.5 0.55');
+    pages.push(cmds.join('\n'));
+    cmds = [];
+    y = 790;
+  }
+
+  function ensureSpace(needed) {
+    if (y - needed < 54) finishPage();
+  }
+
+  addRect(0, 766, 595, 76, '0.06 0.46 0.43', null);
+  addText(40, 810, 'CaixaMEI - Relatorio Financeiro', 18, true, '1 1 1');
+  addText(40, 788, `${state.config.name}  |  ${regime.label}  |  Emitido em ${todayBr}`, 9.5, false, '0.85 0.97 0.95');
+  y = 742;
+
+  addText(40, y, 'Resumo Financeiro (PJ x Pessoal)', 12, true);
+  y -= 12;
+  const boxW = 123;
+  const kpis = [
+    { label: 'Entradas PJ', val: fmtBRL(entradasPj), col: '0.08 0.50 0.24' },
+    { label: 'Despesas PJ', val: fmtBRL(saidasPj), col: '0.82 0.16 0.16' },
+    { label: 'Lucro Liquido PJ', val: fmtBRL(lucroPj), col: '0.06 0.46 0.43' },
+    { label: 'Gastos Pessoais', val: fmtBRL(pessoal), col: '0.70 0.35 0.04' }
+  ];
+  kpis.forEach((k, i) => {
+    const bx = 40 + i * (boxW + 8);
+    addRect(bx, y - 46, boxW, 46, '0.96 0.97 0.98', '0.85 0.88 0.91');
+    addText(bx + 8, y - 16, k.label, 8.5, false, '0.4 0.45 0.5');
+    addText(bx + 8, y - 35, k.val, 11.5, true, k.col);
+  });
+  y -= 66;
+
+  addRect(40, y - 58, 515, 58, '0.96 0.98 0.98', '0.82 0.88 0.88');
+  addText(50, y - 16, 'Resumo para Declaracao Anual (DASN-SIMEI) e DAS 2026', 10, true, '0.06 0.46 0.43');
+  addText(50, y - 34, `Servicos: ${fmtBRL(servicos)}   |   Comercio/Vendas: ${fmtBRL(comercio)}   |   Total Bruto PJ: ${fmtBRL(entradasPj)}`, 9, false);
+  const dasTxt = dasInfo.total > 0 ? `${fmtBRL(dasInfo.total)}/mes (${dasInfo.detail})` : dasInfo.detail;
+  addText(50, y - 49, `Guias DAS pagas: ${dasPaidCount}/12   |   DAS 2026: ${dasTxt}`, 9, false, '0.3 0.36 0.42');
+  y -= 82;
+
+  addText(40, y, `Movimentacoes Registradas (${state.transactions.length})`, 12, true);
+  y -= 18;
+  addRect(40, y - 4, 515, 18, '0.12 0.18 0.22', null);
+  addText(46, y + 1, 'Data', 8.5, true, '1 1 1');
+  addText(112, y + 1, 'Tipo', 8.5, true, '1 1 1');
+  addText(188, y + 1, 'Descricao / Categoria', 8.5, true, '1 1 1');
+  addText(475, y + 1, 'Valor', 8.5, true, '1 1 1');
+  y -= 20;
+
+  const typeNames = { entrada_pj: 'Entrada PJ', saida_pj: 'Despesa PJ', pessoal: 'Pessoal' };
+  if (!state.transactions.length) {
+    addText(46, y, 'Nenhum lancamento registrado.', 9, false, '0.45 0.5 0.55');
+    y -= 18;
+  } else {
+    state.transactions.forEach((t, idx) => {
+      ensureSpace(20);
+      if (idx % 2 === 1) addRect(40, y - 4, 515, 17, '0.97 0.98 0.99', null);
+      const descFull = `${t.desc} (${t.category})`.slice(0, 52);
+      const sign = t.type === 'entrada_pj' ? '+' : '-';
+      addText(46, y, t.date, 8.5, false);
+      addText(112, y, typeNames[t.type] || t.type, 8.5, false);
+      addText(188, y, descFull, 8.5, false);
+      addText(468, y, `${sign} ${fmtBRL(t.amount)}`, 8.5, true);
+      y -= 17;
+    });
+  }
+
+  y -= 16;
+  ensureSpace(60);
+
+  addText(40, y, `Cobrancas de Clientes (${state.billings.length})`, 12, true);
+  y -= 18;
+  addRect(40, y - 4, 515, 18, '0.12 0.18 0.22', null);
+  addText(46, y + 1, 'Cliente', 8.5, true, '1 1 1');
+  addText(195, y + 1, 'Servico / Descricao', 8.5, true, '1 1 1');
+  addText(395, y + 1, 'Status', 8.5, true, '1 1 1');
+  addText(475, y + 1, 'Valor', 8.5, true, '1 1 1');
+  y -= 20;
+
+  if (!state.billings.length) {
+    addText(46, y, 'Nenhuma cobranca registrada.', 9, false, '0.45 0.5 0.55');
+  } else {
+    state.billings.forEach((b, idx) => {
+      ensureSpace(20);
+      if (idx % 2 === 1) addRect(40, y - 4, 515, 17, '0.97 0.98 0.99', null);
+      addText(46, y, String(b.client || '').slice(0, 26), 8.5, false);
+      addText(195, y, String(b.desc || '').slice(0, 34), 8.5, false);
+      addText(395, y, String(b.status || '').toUpperCase(), 8.5, true);
+      addText(472, y, fmtBRL(b.amount), 8.5, true);
+      y -= 17;
+    });
+  }
+
+  finishPage();
+
+  const objects = [];
+  objects.push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj');
+  const pageObjIds = pages.map((_, i) => 5 + i * 2);
+  objects.push(`2 0 obj\n<< /Type /Pages /Kids [${pageObjIds.map(id => `${id} 0 R`).join(' ')}] /Count ${pages.length} >>\nendobj`);
+  objects.push('3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj');
+  objects.push('4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj');
+
+  pages.forEach((stream, i) => {
+    const pageId = 5 + i * 2;
+    const contentId = pageId + 1;
+    objects.push(`${pageId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentId} 0 R >>\nendobj`);
+    objects.push(`${contentId} 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj`);
+  });
+
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  objects.forEach(obj => {
+    offsets.push(pdf.length);
+    pdf += obj + '\n';
+  });
+  const xrefOffset = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i < offsets.length; i++) {
+    pdf += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+
+  return new Blob([pdf], { type: 'application/pdf' });
+}
+
+document.getElementById('exportPdfBtn').addEventListener('click', () => {
+  const blob = buildCaixaMeiPdfBlob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'relatorio-caixamei.pdf';
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('Relatório PDF baixado com sucesso!');
+});
+
+// PWA install prompt (Android/Desktop Chrome)
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredPrompt = e;
+  document.getElementById('installPwaBtn').classList.remove('hidden');
+});
+
+document.getElementById('installPwaBtn').addEventListener('click', async () => {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  await deferredPrompt.userChoice;
+  deferredPrompt = null;
+  document.getElementById('installPwaBtn').classList.add('hidden');
+});
+
+// Service Worker registration
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+bindCurrencyInputs();
+renderAll();
