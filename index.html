@@ -90,6 +90,7 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
 
 .brand-icon {
@@ -108,12 +109,20 @@ body {
   height: 20px;
 }
 
+.brand-text {
+  min-width: 0;
+}
+
 .brand-text h1 {
   font-size: 1rem;
   font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .brand-text span {
+  display: block;
   font-size: 0.75rem;
   color: var(--muted);
 }
@@ -123,6 +132,58 @@ body {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    padding: 8px 12px;
+    gap: 6px;
+  }
+
+  .brand {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .brand-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+  }
+
+  .brand-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .brand-text h1 {
+    font-size: 0.92rem;
+    line-height: 1.2;
+  }
+
+  .brand-text span {
+    display: none;
+  }
+
+  .topbar-actions {
+    width: 100%;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .topbar-actions select {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 7px 8px;
+    font-size: 0.78rem;
+  }
+
+  .topbar-actions .btn {
+    flex-shrink: 0;
+    padding: 7px 9px;
+    font-size: 0.78rem;
+    white-space: nowrap;
+  }
 }
 
 select,
@@ -222,14 +283,31 @@ input:focus {
 .progress-fill {
   height: 100%;
   width: 0%;
+  max-width: 100%;
   border-radius: 999px;
-  transition: width 0.3s ease;
+  transition: width 0.15s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-fill {
+    transition: none;
+  }
 }
 
 .mini-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 10px;
+}
+
+@media (max-width: 540px) {
+  .mini-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mini-grid > .mini-stat:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 }
 
 .mini-stat {
@@ -320,6 +398,39 @@ input:focus {
   cursor: pointer;
 }
 
+.icon-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.95rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.icon-btn:hover,
+.icon-btn:focus-visible {
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+.icon-btn-danger:hover,
+.icon-btn-danger:focus-visible {
+  color: var(--danger);
+}
+
+.billing-item .icon-btn:hover,
+.billing-item .icon-btn:focus-visible {
+  background: var(--border);
+}
+
 .filter-row {
   display: flex;
   flex-wrap: wrap;
@@ -361,20 +472,30 @@ input:focus {
   border-bottom: none;
 }
 
+.tx-main {
+  min-width: 0;
+  flex: 1;
+}
+
 .tx-main strong {
   display: block;
   font-size: 0.87rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .tx-main span {
+  display: block;
   font-size: 0.75rem;
   color: var(--muted);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .tx-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
@@ -382,12 +503,24 @@ input:focus {
   font-size: 0.87rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  margin-right: 4px;
 }
 
 .form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+.form-grid > button[type="submit"] {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 540px) {
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .billing-list {
@@ -406,6 +539,17 @@ input:focus {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+.billing-info {
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.billing-info strong,
+.billing-info .eyebrow {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .msg-preview {
@@ -573,16 +717,20 @@ input:focus {
 
 .toast {
   position: fixed;
-  bottom: 82px;
-  right: 16px;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
   background: var(--primary);
   color: var(--primary-fg);
-  padding: 10px 14px;
+  padding: 10px 16px;
   border-radius: 10px;
   font-size: 0.82rem;
   font-weight: 600;
+  text-align: center;
   box-shadow: var(--shadow);
-  z-index: 50;
+  cursor: pointer;
+  z-index: 60;
 }
 
 .hidden {
@@ -680,7 +828,7 @@ input:focus {
             <span id="tetoBadge" class="badge">0%</span>
           </div>
 
-          <div class="progress-track">
+          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Progresso do teto anual">
             <div id="tetoBar" class="progress-fill"></div>
           </div>
 
@@ -869,7 +1017,7 @@ input:focus {
             </label>
             <label>
               <span>Chave API Gemini (opcional — leitura real de fotos de notas com IA)</span>
-              <input id="cfgGeminiKey" type="password" placeholder="Deixe vazio para usar o modo demonstração local" />
+              <input id="cfgGeminiKey" type="password" placeholder="Opcional — vazio usa modo demo" />
               <span class="eyebrow">Para uso pessoal/testes fica salvo só neste aparelho. Em produção para clientes, mova essa chamada para um servidor backend.</span>
             </label>
             <div class="action-row">
@@ -1053,6 +1201,48 @@ input:focus {
     </div>
   </div>
 
+  <!-- Modal Editar Cobrança -->
+  <div id="billingModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="billingModalTitle">
+    <div class="modal-card">
+      <div class="card-head">
+        <h3 id="billingModalTitle">Editar Cobrança</h3>
+        <button id="closeBillingModalBtn" type="button" class="btn-link">Fechar</button>
+      </div>
+      <form id="editBillingForm" class="stack-form">
+        <label>
+          <span>Nome do cliente</span>
+          <input id="editBillClient" type="text" required />
+        </label>
+        <label>
+          <span>WhatsApp (DDD + número)</span>
+          <input id="editBillPhone" type="tel" placeholder="Ex: 11988887777" />
+        </label>
+        <label>
+          <span>Serviço ou venda</span>
+          <input id="editBillDesc" type="text" required />
+        </label>
+        <div class="two-col">
+          <label>
+            <span>Valor (R$)</span>
+            <input id="editBillAmount" class="brl-input" type="text" inputmode="decimal" required placeholder="0,00" />
+          </label>
+          <label>
+            <span>Status</span>
+            <select id="editBillStatus">
+              <option value="pendente">Pendente</option>
+              <option value="atrasado">Atrasado</option>
+              <option value="pago">Pago</option>
+            </select>
+          </label>
+        </div>
+        <div class="action-row end">
+          <button id="cancelBillingModalBtn" type="button" class="btn btn-outline">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script>
@@ -1083,14 +1273,52 @@ function getDasInfo() {
   const regime = state.config.regime || 'mei_110';
   const activity = state.config.activity || 'servicos';
   if (regime === 'nano_55') {
-    return { total: 0, detail: 'Isento de DAS-MEI (Pessoa Física)', notice: 'Nanoempreendedor atua como Pessoa Física e não paga guia DAS-MEI.' };
+    return {
+      total: 0,
+      displayTotal: 'Isento',
+      cardValue: 'Isento',
+      detail: 'Isento de DAS-MEI (Pessoa Física)',
+      notice: 'Nanoempreendedor atua como Pessoa Física e não paga guia DAS-MEI.'
+    };
   }
   if (regime === 'me_360') {
-    return { total: state.config.dasValue || 0, detail: 'Percentual sobre faturamento mensal', notice: 'Na Microempresa (ME), o DAS varia conforme o faturamento do mês.' };
+    const customMe = state.config.dasCustom && Number(state.config.dasValue) > 0 ? Number(state.config.dasValue) : 0;
+    if (customMe > 0) {
+      return {
+        total: customMe,
+        displayTotal: fmtBRL(customMe) + '/mês',
+        cardValue: fmtBRL(customMe),
+        detail: 'Estimativa mensal informada em Ajustes (Simples Nacional)',
+        notice: 'Na Microempresa (ME), o DAS varia conforme o faturamento mensal (Simples Nacional). Exibindo o valor estimado salvo em Ajustes.'
+      };
+    }
+    return {
+      total: 0,
+      displayTotal: 'Variável (Simples Nacional)',
+      cardValue: 'Variável',
+      detail: 'Alíquota variável sobre faturamento mensal',
+      notice: 'Na Microempresa (ME), o DAS varia conforme o faturamento do mês (Simples Nacional). Para exibir uma estimativa aqui, informe o valor em Ajustes.'
+    };
   }
   const table = regime === 'mei_caminhoneiro' ? DAS_2026.caminhoneiro : DAS_2026.padrao;
   const entry = table[activity] || table.servicos;
-  return { total: entry.total, detail: entry.detail, notice: '' };
+  const customMei = state.config.dasCustom && Number(state.config.dasValue) > 0 ? Number(state.config.dasValue) : 0;
+  if (customMei > 0 && Math.abs(customMei - entry.total) > 0.001) {
+    return {
+      total: customMei,
+      displayTotal: fmtBRL(customMei) + '/mês',
+      cardValue: fmtBRL(customMei),
+      detail: `Valor personalizado em Ajustes (padrão 2026: ${fmtBRL(entry.total)})`,
+      notice: 'Exibindo o valor personalizado salvo em Ajustes. Altere a atividade acima para voltar ao cálculo automático de 2026.'
+    };
+  }
+  return {
+    total: entry.total,
+    displayTotal: fmtBRL(entry.total) + '/mês',
+    cardValue: fmtBRL(entry.total),
+    detail: entry.detail,
+    notice: ''
+  };
 }
 
 const MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
@@ -1102,8 +1330,10 @@ function defaultState() {
       name: 'CaixaMEI — Meu Negócio',
       pix: 'meunegocio@pix.com.br',
       dasValue: 86.05,
+      dasCustom: false,
       activity: 'servicos',
       regime: 'mei_110',
+      startMonth: 0,
       geminiApiKey: ''
     },
     transactions: [
@@ -1155,28 +1385,70 @@ function fmtInputBRL(value) {
 
 function parseBRL(str) {
   if (typeof str === 'number') return str;
-  const cleaned = String(str || '').replace(/\./g, '').replace(',', '.').replace(/[^0-9.-]/g, '');
-  const num = parseFloat(cleaned);
+  const raw = String(str || '').trim().replace(/^R\$\s*/i, '');
+  if (!raw) return NaN;
+  const isNeg = raw.startsWith('-');
+  const unsigned = raw.replace(/^-+/, '').replace(/\s+/g, '');
+  let normalized;
+  if (unsigned.includes(',') && unsigned.includes('.')) {
+    if (unsigned.lastIndexOf('.') > unsigned.lastIndexOf(',')) {
+      normalized = unsigned.replace(/,/g, '');
+    } else {
+      normalized = unsigned.replace(/\./g, '').replace(',', '.');
+    }
+  } else if (unsigned.includes(',')) {
+    normalized = unsigned.replace(',', '.');
+  } else if (/^\d+\.\d{1,2}$/.test(unsigned)) {
+    normalized = unsigned;
+  } else {
+    normalized = unsigned.replace(/\./g, '');
+  }
+  normalized = normalized.replace(/[^0-9.]/g, '');
+  if (!normalized) return NaN;
+  const num = parseFloat((isNeg ? '-' : '') + normalized);
   return isNaN(num) ? NaN : num;
 }
 
-function formatBRLWhileTyping(raw) {
-  const cleaned = String(raw || '').replace(/[^\d,]/g, '');
-  if (!cleaned) return '';
+function formatBRLWhileTyping(raw, inputEvent) {
+  let str = String(raw || '').trim();
+  if (!str) return '';
+  const isNeg = str.startsWith('-');
+  str = str.replace(/^-+/, '');
+
+  const isDelete = inputEvent && typeof inputEvent.inputType === 'string' && inputEvent.inputType.startsWith('delete');
+  const typedDot = inputEvent && inputEvent.inputType === 'insertText' && inputEvent.data === '.';
+
+  if (typedDot && !str.includes(',')) {
+    const lastDot = str.lastIndexOf('.');
+    if (lastDot !== -1) {
+      str = str.slice(0, lastDot).replace(/\./g, '') + ',' + str.slice(lastDot + 1);
+    }
+  } else if (!isDelete) {
+    if (str.includes(',') && str.includes('.') && str.lastIndexOf('.') > str.lastIndexOf(',')) {
+      const lastDot = str.lastIndexOf('.');
+      str = str.slice(0, lastDot).replace(/,/g, '').replace(/\./g, '') + ',' + str.slice(lastDot + 1);
+    } else if (!str.includes(',') && /^\d+\.\d{1,2}$/.test(str)) {
+      str = str.replace('.', ',');
+    }
+  }
+
+  const cleaned = str.replace(/[^\d,]/g, '');
+  if (!cleaned) return isNeg ? '-' : '';
   const parts = cleaned.split(',');
   let intPart = parts[0].replace(/^0+(?=\d)/, '');
   if (!intPart && parts.length > 1) intPart = '0';
   const intFormatted = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const prefix = isNeg ? '-' : '';
   if (parts.length > 1) {
-    return intFormatted + ',' + parts.slice(1).join('').slice(0, 2);
+    return prefix + intFormatted + ',' + parts.slice(1).join('').slice(0, 2);
   }
-  return intFormatted;
+  return prefix + intFormatted;
 }
 
 function bindCurrencyInputs() {
   document.querySelectorAll('.brl-input').forEach(input => {
-    input.addEventListener('input', () => {
-      input.value = formatBRLWhileTyping(input.value);
+    input.addEventListener('input', e => {
+      input.value = formatBRLWhileTyping(input.value, e);
     });
     input.addEventListener('blur', () => {
       const val = parseBRL(input.value);
@@ -1200,6 +1472,11 @@ function showToast(msg) {
   clearTimeout(window._toastTimer);
   window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
 }
+
+document.getElementById('toast').addEventListener('click', () => {
+  clearTimeout(window._toastTimer);
+  document.getElementById('toast').classList.add('hidden');
+});
 
 function renderTabs() {
   document.querySelectorAll('.nav-btn').forEach(btn => {
@@ -1259,13 +1536,17 @@ function renderSummary() {
 
   const bar = document.getElementById('tetoBar');
   const badge = document.getElementById('tetoBadge');
-  bar.style.width = pct.toFixed(1) + '%';
+  const rawPct = proportionalLimit > 0 ? (entradasPj / proportionalLimit) * 100 : 0;
+  const visualPct = entradasPj >= proportionalLimit ? 100 : Math.max(0, Math.min(100, rawPct));
+  bar.style.width = visualPct === 100 ? '100%' : visualPct.toFixed(1) + '%';
+  const track = bar.parentElement;
+  if (track) track.setAttribute('aria-valuenow', String(Math.round(visualPct)));
 
   if (entradasPj > proportionalLimit) {
     bar.style.background = 'var(--danger)';
     badge.style.background = 'var(--danger)';
     badge.style.color = '#fff';
-    badge.textContent = regimeKey === 'nano_55' ? 'Estourado — Migrar p/ MEI!' : 'Teto ultrapassado!';
+    badge.textContent = regimeKey === 'nano_55' ? 'Estourado — Migrar p/ MEI!' : `Teto ultrapassado (${rawPct.toFixed(0)}%)!`;
   } else if (pct >= 90) {
     bar.style.background = 'var(--danger)';
     badge.style.background = 'var(--danger)';
@@ -1318,7 +1599,8 @@ function renderSummary() {
         </div>
         <div class="tx-right">
           <span class="tx-amount ${meta.cls}">${meta.sign} ${fmtBRL(t.amount)}</span>
-          <button type="button" class="btn-link" onclick="deleteTx(${t.id})" aria-label="Remover">✕</button>
+          <button type="button" class="icon-btn" onclick="editTx(${t.id})" aria-label="Editar lançamento" title="Editar">✎</button>
+          <button type="button" class="icon-btn icon-btn-danger" onclick="deleteTx(${t.id})" aria-label="Remover lançamento" title="Remover">✕</button>
         </div>
       </div>`;
   }).join('');
@@ -1338,7 +1620,7 @@ function renderBillings() {
 
   list.innerHTML = state.billings.map(b => `
     <div class="billing-item">
-      <div>
+      <div class="billing-info">
         <strong>${escapeHtml(b.client)}</strong>
         <span class="badge badge-neutral">${labels[b.status]}</span>
         <div class="eyebrow">${escapeHtml(b.desc)} • <strong>${fmtBRL(b.amount)}</strong></div>
@@ -1348,7 +1630,8 @@ function renderBillings() {
           <button type="button" class="btn btn-primary" onclick="prepareWhatsApp(${b.id})">Cobrar WhatsApp</button>
           <button type="button" class="btn btn-outline" onclick="markPaid(${b.id})">Pago</button>
         ` : ''}
-        <button type="button" class="btn-link" onclick="deleteBilling(${b.id})" aria-label="Excluir">✕</button>
+        <button type="button" class="icon-btn" onclick="editBilling(${b.id})" aria-label="Editar cobrança" title="Editar">✎</button>
+        <button type="button" class="icon-btn icon-btn-danger" onclick="deleteBilling(${b.id})" aria-label="Excluir cobrança" title="Excluir">✕</button>
       </div>
     </div>
   `).join('');
@@ -1359,7 +1642,7 @@ function renderDas() {
   const actEl = document.getElementById('dasActivitySelect');
   if (actEl) actEl.value = state.config.activity || 'servicos';
 
-  document.getElementById('dasCalcTotal').textContent = info.total > 0 ? fmtBRL(info.total) + '/mês' : 'Isento / Variável';
+  document.getElementById('dasCalcTotal').textContent = info.displayTotal || (info.total > 0 ? fmtBRL(info.total) + '/mês' : 'Isento / Variável');
   document.getElementById('dasCalcBreakdown').textContent = info.detail;
 
   const noticeEl = document.getElementById('dasNotice');
@@ -1373,7 +1656,7 @@ function renderDas() {
   const paidCount = state.dasPaid.filter(Boolean).length;
   document.getElementById('dasProgressText').textContent = `${paidCount}/12 pagas`;
 
-  const displayValue = info.total > 0 ? fmtBRL(info.total) : 'Variável';
+  const displayValue = info.cardValue || (info.total > 0 ? fmtBRL(info.total) : 'Variável');
   document.getElementById('dasGrid').innerHTML = MONTHS.map((m, idx) => {
     const paid = state.dasPaid[idx];
     return `
@@ -1401,7 +1684,13 @@ function renderDas() {
 function renderConfig() {
   document.getElementById('cfgName').value = state.config.name;
   document.getElementById('cfgPix').value = state.config.pix;
-  document.getElementById('cfgDasValue').value = fmtInputBRL(state.config.dasValue);
+  const info = getDasInfo();
+  const cfgDasEl = document.getElementById('cfgDasValue');
+  const effectiveDas = state.config.dasCustom ? Number(state.config.dasValue || 0) : info.total;
+  cfgDasEl.value = effectiveDas > 0 ? fmtInputBRL(effectiveDas) : '';
+  cfgDasEl.placeholder = state.config.regime === 'me_360'
+    ? 'Opcional — estimativa Simples Nacional'
+    : 'Vazio usa valor automático 2026';
   const keyEl = document.getElementById('cfgGeminiKey');
   if (keyEl) keyEl.value = state.config.geminiApiKey || '';
 }
@@ -1415,24 +1704,49 @@ function renderAll() {
 }
 
 let pendingDeleteAction = null;
+let lastFocusedEl = null;
 const confirmModal = document.getElementById('confirmModal');
+const confirmTitle = document.getElementById('confirmTitle');
 const confirmMessage = document.getElementById('confirmMessage');
+const confirmOkBtn = document.getElementById('confirmOkBtn');
 
-function openConfirmModal(message, onConfirm) {
+function captureFocus() {
+  if (document.activeElement && document.activeElement !== document.body) {
+    lastFocusedEl = document.activeElement;
+  }
+}
+
+function restoreFocus() {
+  if (lastFocusedEl && typeof lastFocusedEl.focus === 'function' && document.contains(lastFocusedEl)) {
+    lastFocusedEl.focus();
+  }
+  lastFocusedEl = null;
+}
+
+function openConfirmModal(message, onConfirm, confirmLabel, titleText) {
+  captureFocus();
+  confirmTitle.textContent = titleText || 'Você deseja apagar?';
   confirmMessage.textContent = message;
+  confirmOkBtn.textContent = confirmLabel || 'Sim, apagar';
   pendingDeleteAction = onConfirm;
   confirmModal.classList.remove('hidden');
+  confirmOkBtn.focus();
 }
 
 function closeConfirmModal() {
   pendingDeleteAction = null;
   confirmModal.classList.add('hidden');
+  restoreFocus();
 }
 
 document.getElementById('confirmCancelBtn').addEventListener('click', closeConfirmModal);
-document.getElementById('confirmOkBtn').addEventListener('click', () => {
-  if (typeof pendingDeleteAction === 'function') pendingDeleteAction();
+confirmOkBtn.addEventListener('click', () => {
+  const action = pendingDeleteAction;
   closeConfirmModal();
+  if (typeof action === 'function') action();
+});
+confirmModal.addEventListener('click', e => {
+  if (e.target === confirmModal) closeConfirmModal();
 });
 
 window.deleteTx = function(id) {
@@ -1511,8 +1825,9 @@ document.querySelectorAll('.chip').forEach(btn => {
 
 document.getElementById('regimeSelect').addEventListener('change', e => {
   state.config.regime = e.target.value;
+  state.config.dasCustom = false;
   const info = getDasInfo();
-  if (info.total > 0) state.config.dasValue = info.total;
+  state.config.dasValue = info.total;
   saveState();
   renderAll();
   showToast('Faixa e DAS 2026 atualizados.');
@@ -1527,26 +1842,123 @@ document.getElementById('startMonthSelect').addEventListener('change', e => {
 
 document.getElementById('dasActivitySelect').addEventListener('change', e => {
   state.config.activity = e.target.value;
+  state.config.dasCustom = false;
   const info = getDasInfo();
-  if (info.total > 0) state.config.dasValue = info.total;
+  state.config.dasValue = info.total;
   saveState();
   renderAll();
   showToast('DAS 2026 recalculado!');
 });
 
-// Modal
+// Modal Lançamento (Criar e Editar)
 const modal = document.getElementById('txModal');
+let editingTxId = null;
+
 function openModal() {
+  captureFocus();
+  editingTxId = null;
+  document.getElementById('modalTitle').textContent = 'Novo Lançamento';
+  document.getElementById('txForm').reset();
+  const radio = document.querySelector('input[name="txType"][value="entrada_pj"]');
+  if (radio) radio.checked = true;
   document.getElementById('txDate').value = new Date().toISOString().slice(0, 10);
   modal.classList.remove('hidden');
+  document.getElementById('txDesc').focus();
 }
+
+window.editTx = function(id) {
+  const tx = state.transactions.find(t => t.id === id);
+  if (!tx) return;
+  captureFocus();
+  editingTxId = id;
+  document.getElementById('modalTitle').textContent = 'Editar Lançamento';
+  const radio = document.querySelector(`input[name="txType"][value="${tx.type}"]`);
+  if (radio) radio.checked = true;
+  document.getElementById('txDesc').value = tx.desc || '';
+  document.getElementById('txAmount').value = fmtInputBRL(tx.amount);
+  document.getElementById('txCategory').value = tx.category || 'Serviços';
+  document.getElementById('txDate').value = tx.date || new Date().toISOString().slice(0, 10);
+  modal.classList.remove('hidden');
+  document.getElementById('txDesc').focus();
+};
+
 function closeModal() {
+  editingTxId = null;
   modal.classList.add('hidden');
+  restoreFocus();
 }
 
 document.getElementById('openModalBtn').addEventListener('click', openModal);
 document.getElementById('closeModalBtn').addEventListener('click', closeModal);
 document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+modal.addEventListener('click', e => {
+  if (e.target === modal) closeModal();
+});
+
+// Modal Editar Cobrança
+const billingModal = document.getElementById('billingModal');
+let editingBillingId = null;
+
+window.editBilling = function(id) {
+  const b = state.billings.find(x => x.id === id);
+  if (!b) return;
+  captureFocus();
+  editingBillingId = id;
+  document.getElementById('editBillClient').value = b.client || '';
+  document.getElementById('editBillPhone').value = b.phone || '';
+  document.getElementById('editBillDesc').value = b.desc || '';
+  document.getElementById('editBillAmount').value = fmtInputBRL(b.amount);
+  const statusEl = document.getElementById('editBillStatus');
+  statusEl.value = b.status || 'pendente';
+  statusEl.disabled = b.status === 'pago';
+  billingModal.classList.remove('hidden');
+  document.getElementById('editBillClient').focus();
+};
+
+function closeBillingModal() {
+  editingBillingId = null;
+  billingModal.classList.add('hidden');
+  restoreFocus();
+}
+
+document.getElementById('closeBillingModalBtn').addEventListener('click', closeBillingModal);
+document.getElementById('cancelBillingModalBtn').addEventListener('click', closeBillingModal);
+billingModal.addEventListener('click', e => {
+  if (e.target === billingModal) closeBillingModal();
+});
+
+document.getElementById('editBillingForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const b = state.billings.find(x => x.id === editingBillingId);
+  if (!b) return;
+  const client = document.getElementById('editBillClient').value.trim();
+  const phone = document.getElementById('editBillPhone').value.trim();
+  const desc = document.getElementById('editBillDesc').value.trim();
+  const amount = parseBRL(document.getElementById('editBillAmount').value);
+  if (!client || !desc) {
+    showToast('Preencha o nome do cliente e o serviço.');
+    return;
+  }
+  if (isNaN(amount) || amount <= 0) {
+    showToast('Digite um valor positivo maior que R$ 0,00.');
+    document.getElementById('editBillAmount').focus();
+    return;
+  }
+  b.client = client;
+  b.phone = phone;
+  b.desc = desc;
+  b.amount = amount;
+  if (b.status !== 'pago') {
+    const newStatus = document.getElementById('editBillStatus').value;
+    if (newStatus === 'pendente' || newStatus === 'atrasado') {
+      b.status = newStatus;
+    }
+  }
+  saveState();
+  closeBillingModal();
+  renderBillings();
+  showToast('Cobrança atualizada!');
+});
 
 // AI Receipt Scanner (Gemini Interactions API + Manual Fill)
 const scanModal = document.getElementById('scanModal');
@@ -1555,15 +1967,18 @@ const scanResultForm = document.getElementById('scanResultForm');
 const scanThumb = document.getElementById('scanThumb');
 
 function openScanModal() {
+  captureFocus();
   scanPreviewWrap.classList.add('hidden');
   scanResultForm.classList.add('hidden');
   scanThumb.classList.add('hidden');
   document.getElementById('receiptFileInput').value = '';
   scanModal.classList.remove('hidden');
+  document.getElementById('manualFillBtn').focus();
 }
 
 function closeScanModal() {
   scanModal.classList.add('hidden');
+  restoreFocus();
 }
 
 function fillScanForm(data, subtitle, isError) {
@@ -1721,6 +2136,22 @@ async function analyzeReceiptWithGemini(base64Data, mimeType) {
 document.getElementById('openScanBtn').addEventListener('click', openScanModal);
 document.getElementById('closeScanBtn').addEventListener('click', closeScanModal);
 document.getElementById('cancelScanBtn').addEventListener('click', closeScanModal);
+scanModal.addEventListener('click', e => {
+  if (e.target === scanModal) closeScanModal();
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!confirmModal.classList.contains('hidden')) {
+    closeConfirmModal();
+  } else if (!modal.classList.contains('hidden')) {
+    closeModal();
+  } else if (!billingModal.classList.contains('hidden')) {
+    closeBillingModal();
+  } else if (!scanModal.classList.contains('hidden')) {
+    closeScanModal();
+  }
+});
 
 document.getElementById('manualFillBtn').addEventListener('click', () => {
   scanThumb.classList.add('hidden');
@@ -1810,7 +2241,33 @@ document.getElementById('txForm').addEventListener('submit', e => {
   const amount = parseBRL(document.getElementById('txAmount').value);
   const category = document.getElementById('txCategory').value;
   const date = document.getElementById('txDate').value;
-  if (!desc || isNaN(amount) || amount <= 0) return;
+  if (!desc) {
+    showToast('Informe uma descrição para o lançamento.');
+    document.getElementById('txDesc').focus();
+    return;
+  }
+  if (isNaN(amount) || amount <= 0) {
+    showToast('Digite um valor positivo maior que R$ 0,00.');
+    document.getElementById('txAmount').focus();
+    return;
+  }
+
+  if (editingTxId !== null) {
+    const existing = state.transactions.find(t => t.id === editingTxId);
+    if (existing) {
+      existing.type = type;
+      existing.desc = desc;
+      existing.category = category;
+      existing.amount = amount;
+      existing.date = date;
+    }
+    saveState();
+    e.target.reset();
+    closeModal();
+    renderAll();
+    showToast('Lançamento atualizado!');
+    return;
+  }
 
   state.transactions.push({ id: Date.now(), type, desc, category, amount, date });
   saveState();
@@ -1826,7 +2283,15 @@ document.getElementById('billingForm').addEventListener('submit', e => {
   const phone = document.getElementById('billPhone').value.trim();
   const desc = document.getElementById('billDesc').value.trim();
   const amount = parseBRL(document.getElementById('billAmount').value);
-  if (!client || !desc || isNaN(amount) || amount <= 0) return;
+  if (!client || !desc) {
+    showToast('Preencha o nome do cliente e o serviço.');
+    return;
+  }
+  if (isNaN(amount) || amount <= 0) {
+    showToast('Digite um valor positivo maior que R$ 0,00.');
+    document.getElementById('billAmount').focus();
+    return;
+  }
 
   state.billings.unshift({ id: Date.now(), client, phone, desc, amount, status: 'pendente' });
   saveState();
@@ -1853,7 +2318,33 @@ document.getElementById('configForm').addEventListener('submit', e => {
   e.preventDefault();
   state.config.name = document.getElementById('cfgName').value.trim() || 'CaixaMEI';
   state.config.pix = document.getElementById('cfgPix').value.trim();
-  state.config.dasValue = parseBRL(document.getElementById('cfgDasValue').value) || 86.05;
+
+  const dasRaw = document.getElementById('cfgDasValue').value.trim();
+  if (!dasRaw) {
+    state.config.dasCustom = false;
+    state.config.dasValue = getDasInfo().total;
+  } else {
+    const parsedDas = parseBRL(dasRaw);
+    if (isNaN(parsedDas) || parsedDas < 0) {
+      showToast('Informe um valor válido para o DAS (ou deixe vazio para automático).');
+      document.getElementById('cfgDasValue').focus();
+      return;
+    }
+    const regime = state.config.regime || 'mei_110';
+    if (regime === 'nano_55') {
+      state.config.dasCustom = false;
+      state.config.dasValue = 0;
+    } else if (regime === 'me_360') {
+      state.config.dasCustom = parsedDas > 0;
+      state.config.dasValue = parsedDas;
+    } else {
+      const table = regime === 'mei_caminhoneiro' ? DAS_2026.caminhoneiro : DAS_2026.padrao;
+      const autoVal = (table[state.config.activity || 'servicos'] || table.servicos).total;
+      state.config.dasCustom = parsedDas > 0 && Math.abs(parsedDas - autoVal) > 0.001;
+      state.config.dasValue = parsedDas > 0 ? parsedDas : autoVal;
+    }
+  }
+
   const keyEl = document.getElementById('cfgGeminiKey');
   if (keyEl) state.config.geminiApiKey = keyEl.value.trim();
   saveState();
@@ -1862,10 +2353,17 @@ document.getElementById('configForm').addEventListener('submit', e => {
 });
 
 document.getElementById('resetDemoBtn').addEventListener('click', () => {
-  state = defaultState();
-  saveState();
-  renderAll();
-  showToast('Dados de exemplo restaurados.');
+  openConfirmModal(
+    'Isso vai substituir todos os seus lançamentos, cobranças e configurações pelos dados de exemplo. Deseja continuar?',
+    () => {
+      state = defaultState();
+      saveState();
+      renderAll();
+      showToast('Dados de exemplo restaurados.');
+    },
+    'Sim, restaurar',
+    'Restaurar dados de exemplo?'
+  );
 });
 
 document.getElementById('resetAllBtn').addEventListener('click', () => {
@@ -1875,8 +2373,10 @@ document.getElementById('resetAllBtn').addEventListener('click', () => {
         name: 'CaixaMEI',
         pix: '',
         dasValue: 86.05,
+        dasCustom: false,
         activity: 'servicos',
         regime: 'mei_110',
+        startMonth: 0,
         geminiApiKey: state.config.geminiApiKey || ''
       },
       transactions: [],
@@ -1884,7 +2384,7 @@ document.getElementById('resetAllBtn').addEventListener('click', () => {
       dasPaid: Array(12).fill(false)
     };
     saveState();
-  renderAll();
+    renderAll();
     showToast('Tudo zerado! Pronto para começar do zero.');
   });
 });

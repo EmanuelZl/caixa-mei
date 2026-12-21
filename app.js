@@ -25,14 +25,52 @@ function getDasInfo() {
   const regime = state.config.regime || 'mei_110';
   const activity = state.config.activity || 'servicos';
   if (regime === 'nano_55') {
-    return { total: 0, detail: 'Isento de DAS-MEI (Pessoa Física)', notice: 'Nanoempreendedor atua como Pessoa Física e não paga guia DAS-MEI.' };
+    return {
+      total: 0,
+      displayTotal: 'Isento',
+      cardValue: 'Isento',
+      detail: 'Isento de DAS-MEI (Pessoa Física)',
+      notice: 'Nanoempreendedor atua como Pessoa Física e não paga guia DAS-MEI.'
+    };
   }
   if (regime === 'me_360') {
-    return { total: state.config.dasValue || 0, detail: 'Percentual sobre faturamento mensal', notice: 'Na Microempresa (ME), o DAS varia conforme o faturamento do mês.' };
+    const customMe = state.config.dasCustom && Number(state.config.dasValue) > 0 ? Number(state.config.dasValue) : 0;
+    if (customMe > 0) {
+      return {
+        total: customMe,
+        displayTotal: fmtBRL(customMe) + '/mês',
+        cardValue: fmtBRL(customMe),
+        detail: 'Estimativa mensal informada em Ajustes (Simples Nacional)',
+        notice: 'Na Microempresa (ME), o DAS varia conforme o faturamento mensal (Simples Nacional). Exibindo o valor estimado salvo em Ajustes.'
+      };
+    }
+    return {
+      total: 0,
+      displayTotal: 'Variável (Simples Nacional)',
+      cardValue: 'Variável',
+      detail: 'Alíquota variável sobre faturamento mensal',
+      notice: 'Na Microempresa (ME), o DAS varia conforme o faturamento do mês (Simples Nacional). Para exibir uma estimativa aqui, informe o valor em Ajustes.'
+    };
   }
   const table = regime === 'mei_caminhoneiro' ? DAS_2026.caminhoneiro : DAS_2026.padrao;
   const entry = table[activity] || table.servicos;
-  return { total: entry.total, detail: entry.detail, notice: '' };
+  const customMei = state.config.dasCustom && Number(state.config.dasValue) > 0 ? Number(state.config.dasValue) : 0;
+  if (customMei > 0 && Math.abs(customMei - entry.total) > 0.001) {
+    return {
+      total: customMei,
+      displayTotal: fmtBRL(customMei) + '/mês',
+      cardValue: fmtBRL(customMei),
+      detail: `Valor personalizado em Ajustes (padrão 2026: ${fmtBRL(entry.total)})`,
+      notice: 'Exibindo o valor personalizado salvo em Ajustes. Altere a atividade acima para voltar ao cálculo automático de 2026.'
+    };
+  }
+  return {
+    total: entry.total,
+    displayTotal: fmtBRL(entry.total) + '/mês',
+    cardValue: fmtBRL(entry.total),
+    detail: entry.detail,
+    notice: ''
+  };
 }
 
 const MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
@@ -44,8 +82,10 @@ function defaultState() {
       name: 'CaixaMEI — Meu Negócio',
       pix: 'meunegocio@pix.com.br',
       dasValue: 86.05,
+      dasCustom: false,
       activity: 'servicos',
       regime: 'mei_110',
+      startMonth: 0,
       geminiApiKey: ''
     },
     transactions: [
@@ -97,28 +137,70 @@ function fmtInputBRL(value) {
 
 function parseBRL(str) {
   if (typeof str === 'number') return str;
-  const cleaned = String(str || '').replace(/\./g, '').replace(',', '.').replace(/[^0-9.-]/g, '');
-  const num = parseFloat(cleaned);
+  const raw = String(str || '').trim().replace(/^R\$\s*/i, '');
+  if (!raw) return NaN;
+  const isNeg = raw.startsWith('-');
+  const unsigned = raw.replace(/^-+/, '').replace(/\s+/g, '');
+  let normalized;
+  if (unsigned.includes(',') && unsigned.includes('.')) {
+    if (unsigned.lastIndexOf('.') > unsigned.lastIndexOf(',')) {
+      normalized = unsigned.replace(/,/g, '');
+    } else {
+      normalized = unsigned.replace(/\./g, '').replace(',', '.');
+    }
+  } else if (unsigned.includes(',')) {
+    normalized = unsigned.replace(',', '.');
+  } else if (/^\d+\.\d{1,2}$/.test(unsigned)) {
+    normalized = unsigned;
+  } else {
+    normalized = unsigned.replace(/\./g, '');
+  }
+  normalized = normalized.replace(/[^0-9.]/g, '');
+  if (!normalized) return NaN;
+  const num = parseFloat((isNeg ? '-' : '') + normalized);
   return isNaN(num) ? NaN : num;
 }
 
-function formatBRLWhileTyping(raw) {
-  const cleaned = String(raw || '').replace(/[^\d,]/g, '');
-  if (!cleaned) return '';
+function formatBRLWhileTyping(raw, inputEvent) {
+  let str = String(raw || '').trim();
+  if (!str) return '';
+  const isNeg = str.startsWith('-');
+  str = str.replace(/^-+/, '');
+
+  const isDelete = inputEvent && typeof inputEvent.inputType === 'string' && inputEvent.inputType.startsWith('delete');
+  const typedDot = inputEvent && inputEvent.inputType === 'insertText' && inputEvent.data === '.';
+
+  if (typedDot && !str.includes(',')) {
+    const lastDot = str.lastIndexOf('.');
+    if (lastDot !== -1) {
+      str = str.slice(0, lastDot).replace(/\./g, '') + ',' + str.slice(lastDot + 1);
+    }
+  } else if (!isDelete) {
+    if (str.includes(',') && str.includes('.') && str.lastIndexOf('.') > str.lastIndexOf(',')) {
+      const lastDot = str.lastIndexOf('.');
+      str = str.slice(0, lastDot).replace(/,/g, '').replace(/\./g, '') + ',' + str.slice(lastDot + 1);
+    } else if (!str.includes(',') && /^\d+\.\d{1,2}$/.test(str)) {
+      str = str.replace('.', ',');
+    }
+  }
+
+  const cleaned = str.replace(/[^\d,]/g, '');
+  if (!cleaned) return isNeg ? '-' : '';
   const parts = cleaned.split(',');
   let intPart = parts[0].replace(/^0+(?=\d)/, '');
   if (!intPart && parts.length > 1) intPart = '0';
   const intFormatted = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const prefix = isNeg ? '-' : '';
   if (parts.length > 1) {
-    return intFormatted + ',' + parts.slice(1).join('').slice(0, 2);
+    return prefix + intFormatted + ',' + parts.slice(1).join('').slice(0, 2);
   }
-  return intFormatted;
+  return prefix + intFormatted;
 }
 
 function bindCurrencyInputs() {
   document.querySelectorAll('.brl-input').forEach(input => {
-    input.addEventListener('input', () => {
-      input.value = formatBRLWhileTyping(input.value);
+    input.addEventListener('input', e => {
+      input.value = formatBRLWhileTyping(input.value, e);
     });
     input.addEventListener('blur', () => {
       const val = parseBRL(input.value);
@@ -142,6 +224,11 @@ function showToast(msg) {
   clearTimeout(window._toastTimer);
   window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
 }
+
+document.getElementById('toast').addEventListener('click', () => {
+  clearTimeout(window._toastTimer);
+  document.getElementById('toast').classList.add('hidden');
+});
 
 function renderTabs() {
   document.querySelectorAll('.nav-btn').forEach(btn => {
@@ -201,13 +288,17 @@ function renderSummary() {
 
   const bar = document.getElementById('tetoBar');
   const badge = document.getElementById('tetoBadge');
-  bar.style.width = pct.toFixed(1) + '%';
+  const rawPct = proportionalLimit > 0 ? (entradasPj / proportionalLimit) * 100 : 0;
+  const visualPct = entradasPj >= proportionalLimit ? 100 : Math.max(0, Math.min(100, rawPct));
+  bar.style.width = visualPct === 100 ? '100%' : visualPct.toFixed(1) + '%';
+  const track = bar.parentElement;
+  if (track) track.setAttribute('aria-valuenow', String(Math.round(visualPct)));
 
   if (entradasPj > proportionalLimit) {
     bar.style.background = 'var(--danger)';
     badge.style.background = 'var(--danger)';
     badge.style.color = '#fff';
-    badge.textContent = regimeKey === 'nano_55' ? 'Estourado — Migrar p/ MEI!' : 'Teto ultrapassado!';
+    badge.textContent = regimeKey === 'nano_55' ? 'Estourado — Migrar p/ MEI!' : `Teto ultrapassado (${rawPct.toFixed(0)}%)!`;
   } else if (pct >= 90) {
     bar.style.background = 'var(--danger)';
     badge.style.background = 'var(--danger)';
@@ -260,7 +351,8 @@ function renderSummary() {
         </div>
         <div class="tx-right">
           <span class="tx-amount ${meta.cls}">${meta.sign} ${fmtBRL(t.amount)}</span>
-          <button type="button" class="btn-link" onclick="deleteTx(${t.id})" aria-label="Remover">✕</button>
+          <button type="button" class="icon-btn" onclick="editTx(${t.id})" aria-label="Editar lançamento" title="Editar">✎</button>
+          <button type="button" class="icon-btn icon-btn-danger" onclick="deleteTx(${t.id})" aria-label="Remover lançamento" title="Remover">✕</button>
         </div>
       </div>`;
   }).join('');
@@ -280,7 +372,7 @@ function renderBillings() {
 
   list.innerHTML = state.billings.map(b => `
     <div class="billing-item">
-      <div>
+      <div class="billing-info">
         <strong>${escapeHtml(b.client)}</strong>
         <span class="badge badge-neutral">${labels[b.status]}</span>
         <div class="eyebrow">${escapeHtml(b.desc)} • <strong>${fmtBRL(b.amount)}</strong></div>
@@ -290,7 +382,8 @@ function renderBillings() {
           <button type="button" class="btn btn-primary" onclick="prepareWhatsApp(${b.id})">Cobrar WhatsApp</button>
           <button type="button" class="btn btn-outline" onclick="markPaid(${b.id})">Pago</button>
         ` : ''}
-        <button type="button" class="btn-link" onclick="deleteBilling(${b.id})" aria-label="Excluir">✕</button>
+        <button type="button" class="icon-btn" onclick="editBilling(${b.id})" aria-label="Editar cobrança" title="Editar">✎</button>
+        <button type="button" class="icon-btn icon-btn-danger" onclick="deleteBilling(${b.id})" aria-label="Excluir cobrança" title="Excluir">✕</button>
       </div>
     </div>
   `).join('');
@@ -301,7 +394,7 @@ function renderDas() {
   const actEl = document.getElementById('dasActivitySelect');
   if (actEl) actEl.value = state.config.activity || 'servicos';
 
-  document.getElementById('dasCalcTotal').textContent = info.total > 0 ? fmtBRL(info.total) + '/mês' : 'Isento / Variável';
+  document.getElementById('dasCalcTotal').textContent = info.displayTotal || (info.total > 0 ? fmtBRL(info.total) + '/mês' : 'Isento / Variável');
   document.getElementById('dasCalcBreakdown').textContent = info.detail;
 
   const noticeEl = document.getElementById('dasNotice');
@@ -315,7 +408,7 @@ function renderDas() {
   const paidCount = state.dasPaid.filter(Boolean).length;
   document.getElementById('dasProgressText').textContent = `${paidCount}/12 pagas`;
 
-  const displayValue = info.total > 0 ? fmtBRL(info.total) : 'Variável';
+  const displayValue = info.cardValue || (info.total > 0 ? fmtBRL(info.total) : 'Variável');
   document.getElementById('dasGrid').innerHTML = MONTHS.map((m, idx) => {
     const paid = state.dasPaid[idx];
     return `
@@ -343,7 +436,13 @@ function renderDas() {
 function renderConfig() {
   document.getElementById('cfgName').value = state.config.name;
   document.getElementById('cfgPix').value = state.config.pix;
-  document.getElementById('cfgDasValue').value = fmtInputBRL(state.config.dasValue);
+  const info = getDasInfo();
+  const cfgDasEl = document.getElementById('cfgDasValue');
+  const effectiveDas = state.config.dasCustom ? Number(state.config.dasValue || 0) : info.total;
+  cfgDasEl.value = effectiveDas > 0 ? fmtInputBRL(effectiveDas) : '';
+  cfgDasEl.placeholder = state.config.regime === 'me_360'
+    ? 'Opcional — estimativa Simples Nacional'
+    : 'Vazio usa valor automático 2026';
   const keyEl = document.getElementById('cfgGeminiKey');
   if (keyEl) keyEl.value = state.config.geminiApiKey || '';
 }
@@ -357,24 +456,49 @@ function renderAll() {
 }
 
 let pendingDeleteAction = null;
+let lastFocusedEl = null;
 const confirmModal = document.getElementById('confirmModal');
+const confirmTitle = document.getElementById('confirmTitle');
 const confirmMessage = document.getElementById('confirmMessage');
+const confirmOkBtn = document.getElementById('confirmOkBtn');
 
-function openConfirmModal(message, onConfirm) {
+function captureFocus() {
+  if (document.activeElement && document.activeElement !== document.body) {
+    lastFocusedEl = document.activeElement;
+  }
+}
+
+function restoreFocus() {
+  if (lastFocusedEl && typeof lastFocusedEl.focus === 'function' && document.contains(lastFocusedEl)) {
+    lastFocusedEl.focus();
+  }
+  lastFocusedEl = null;
+}
+
+function openConfirmModal(message, onConfirm, confirmLabel, titleText) {
+  captureFocus();
+  confirmTitle.textContent = titleText || 'Você deseja apagar?';
   confirmMessage.textContent = message;
+  confirmOkBtn.textContent = confirmLabel || 'Sim, apagar';
   pendingDeleteAction = onConfirm;
   confirmModal.classList.remove('hidden');
+  confirmOkBtn.focus();
 }
 
 function closeConfirmModal() {
   pendingDeleteAction = null;
   confirmModal.classList.add('hidden');
+  restoreFocus();
 }
 
 document.getElementById('confirmCancelBtn').addEventListener('click', closeConfirmModal);
-document.getElementById('confirmOkBtn').addEventListener('click', () => {
-  if (typeof pendingDeleteAction === 'function') pendingDeleteAction();
+confirmOkBtn.addEventListener('click', () => {
+  const action = pendingDeleteAction;
   closeConfirmModal();
+  if (typeof action === 'function') action();
+});
+confirmModal.addEventListener('click', e => {
+  if (e.target === confirmModal) closeConfirmModal();
 });
 
 window.deleteTx = function(id) {
@@ -453,8 +577,9 @@ document.querySelectorAll('.chip').forEach(btn => {
 
 document.getElementById('regimeSelect').addEventListener('change', e => {
   state.config.regime = e.target.value;
+  state.config.dasCustom = false;
   const info = getDasInfo();
-  if (info.total > 0) state.config.dasValue = info.total;
+  state.config.dasValue = info.total;
   saveState();
   renderAll();
   showToast('Faixa e DAS 2026 atualizados.');
@@ -469,26 +594,123 @@ document.getElementById('startMonthSelect').addEventListener('change', e => {
 
 document.getElementById('dasActivitySelect').addEventListener('change', e => {
   state.config.activity = e.target.value;
+  state.config.dasCustom = false;
   const info = getDasInfo();
-  if (info.total > 0) state.config.dasValue = info.total;
+  state.config.dasValue = info.total;
   saveState();
   renderAll();
   showToast('DAS 2026 recalculado!');
 });
 
-// Modal
+// Modal Lançamento (Criar e Editar)
 const modal = document.getElementById('txModal');
+let editingTxId = null;
+
 function openModal() {
+  captureFocus();
+  editingTxId = null;
+  document.getElementById('modalTitle').textContent = 'Novo Lançamento';
+  document.getElementById('txForm').reset();
+  const radio = document.querySelector('input[name="txType"][value="entrada_pj"]');
+  if (radio) radio.checked = true;
   document.getElementById('txDate').value = new Date().toISOString().slice(0, 10);
   modal.classList.remove('hidden');
+  document.getElementById('txDesc').focus();
 }
+
+window.editTx = function(id) {
+  const tx = state.transactions.find(t => t.id === id);
+  if (!tx) return;
+  captureFocus();
+  editingTxId = id;
+  document.getElementById('modalTitle').textContent = 'Editar Lançamento';
+  const radio = document.querySelector(`input[name="txType"][value="${tx.type}"]`);
+  if (radio) radio.checked = true;
+  document.getElementById('txDesc').value = tx.desc || '';
+  document.getElementById('txAmount').value = fmtInputBRL(tx.amount);
+  document.getElementById('txCategory').value = tx.category || 'Serviços';
+  document.getElementById('txDate').value = tx.date || new Date().toISOString().slice(0, 10);
+  modal.classList.remove('hidden');
+  document.getElementById('txDesc').focus();
+};
+
 function closeModal() {
+  editingTxId = null;
   modal.classList.add('hidden');
+  restoreFocus();
 }
 
 document.getElementById('openModalBtn').addEventListener('click', openModal);
 document.getElementById('closeModalBtn').addEventListener('click', closeModal);
 document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+modal.addEventListener('click', e => {
+  if (e.target === modal) closeModal();
+});
+
+// Modal Editar Cobrança
+const billingModal = document.getElementById('billingModal');
+let editingBillingId = null;
+
+window.editBilling = function(id) {
+  const b = state.billings.find(x => x.id === id);
+  if (!b) return;
+  captureFocus();
+  editingBillingId = id;
+  document.getElementById('editBillClient').value = b.client || '';
+  document.getElementById('editBillPhone').value = b.phone || '';
+  document.getElementById('editBillDesc').value = b.desc || '';
+  document.getElementById('editBillAmount').value = fmtInputBRL(b.amount);
+  const statusEl = document.getElementById('editBillStatus');
+  statusEl.value = b.status || 'pendente';
+  statusEl.disabled = b.status === 'pago';
+  billingModal.classList.remove('hidden');
+  document.getElementById('editBillClient').focus();
+};
+
+function closeBillingModal() {
+  editingBillingId = null;
+  billingModal.classList.add('hidden');
+  restoreFocus();
+}
+
+document.getElementById('closeBillingModalBtn').addEventListener('click', closeBillingModal);
+document.getElementById('cancelBillingModalBtn').addEventListener('click', closeBillingModal);
+billingModal.addEventListener('click', e => {
+  if (e.target === billingModal) closeBillingModal();
+});
+
+document.getElementById('editBillingForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const b = state.billings.find(x => x.id === editingBillingId);
+  if (!b) return;
+  const client = document.getElementById('editBillClient').value.trim();
+  const phone = document.getElementById('editBillPhone').value.trim();
+  const desc = document.getElementById('editBillDesc').value.trim();
+  const amount = parseBRL(document.getElementById('editBillAmount').value);
+  if (!client || !desc) {
+    showToast('Preencha o nome do cliente e o serviço.');
+    return;
+  }
+  if (isNaN(amount) || amount <= 0) {
+    showToast('Digite um valor positivo maior que R$ 0,00.');
+    document.getElementById('editBillAmount').focus();
+    return;
+  }
+  b.client = client;
+  b.phone = phone;
+  b.desc = desc;
+  b.amount = amount;
+  if (b.status !== 'pago') {
+    const newStatus = document.getElementById('editBillStatus').value;
+    if (newStatus === 'pendente' || newStatus === 'atrasado') {
+      b.status = newStatus;
+    }
+  }
+  saveState();
+  closeBillingModal();
+  renderBillings();
+  showToast('Cobrança atualizada!');
+});
 
 // AI Receipt Scanner (Gemini Interactions API + Manual Fill)
 const scanModal = document.getElementById('scanModal');
@@ -497,15 +719,18 @@ const scanResultForm = document.getElementById('scanResultForm');
 const scanThumb = document.getElementById('scanThumb');
 
 function openScanModal() {
+  captureFocus();
   scanPreviewWrap.classList.add('hidden');
   scanResultForm.classList.add('hidden');
   scanThumb.classList.add('hidden');
   document.getElementById('receiptFileInput').value = '';
   scanModal.classList.remove('hidden');
+  document.getElementById('manualFillBtn').focus();
 }
 
 function closeScanModal() {
   scanModal.classList.add('hidden');
+  restoreFocus();
 }
 
 function fillScanForm(data, subtitle, isError) {
@@ -663,6 +888,22 @@ async function analyzeReceiptWithGemini(base64Data, mimeType) {
 document.getElementById('openScanBtn').addEventListener('click', openScanModal);
 document.getElementById('closeScanBtn').addEventListener('click', closeScanModal);
 document.getElementById('cancelScanBtn').addEventListener('click', closeScanModal);
+scanModal.addEventListener('click', e => {
+  if (e.target === scanModal) closeScanModal();
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!confirmModal.classList.contains('hidden')) {
+    closeConfirmModal();
+  } else if (!modal.classList.contains('hidden')) {
+    closeModal();
+  } else if (!billingModal.classList.contains('hidden')) {
+    closeBillingModal();
+  } else if (!scanModal.classList.contains('hidden')) {
+    closeScanModal();
+  }
+});
 
 document.getElementById('manualFillBtn').addEventListener('click', () => {
   scanThumb.classList.add('hidden');
@@ -752,7 +993,33 @@ document.getElementById('txForm').addEventListener('submit', e => {
   const amount = parseBRL(document.getElementById('txAmount').value);
   const category = document.getElementById('txCategory').value;
   const date = document.getElementById('txDate').value;
-  if (!desc || isNaN(amount) || amount <= 0) return;
+  if (!desc) {
+    showToast('Informe uma descrição para o lançamento.');
+    document.getElementById('txDesc').focus();
+    return;
+  }
+  if (isNaN(amount) || amount <= 0) {
+    showToast('Digite um valor positivo maior que R$ 0,00.');
+    document.getElementById('txAmount').focus();
+    return;
+  }
+
+  if (editingTxId !== null) {
+    const existing = state.transactions.find(t => t.id === editingTxId);
+    if (existing) {
+      existing.type = type;
+      existing.desc = desc;
+      existing.category = category;
+      existing.amount = amount;
+      existing.date = date;
+    }
+    saveState();
+    e.target.reset();
+    closeModal();
+    renderAll();
+    showToast('Lançamento atualizado!');
+    return;
+  }
 
   state.transactions.push({ id: Date.now(), type, desc, category, amount, date });
   saveState();
@@ -768,7 +1035,15 @@ document.getElementById('billingForm').addEventListener('submit', e => {
   const phone = document.getElementById('billPhone').value.trim();
   const desc = document.getElementById('billDesc').value.trim();
   const amount = parseBRL(document.getElementById('billAmount').value);
-  if (!client || !desc || isNaN(amount) || amount <= 0) return;
+  if (!client || !desc) {
+    showToast('Preencha o nome do cliente e o serviço.');
+    return;
+  }
+  if (isNaN(amount) || amount <= 0) {
+    showToast('Digite um valor positivo maior que R$ 0,00.');
+    document.getElementById('billAmount').focus();
+    return;
+  }
 
   state.billings.unshift({ id: Date.now(), client, phone, desc, amount, status: 'pendente' });
   saveState();
@@ -795,7 +1070,33 @@ document.getElementById('configForm').addEventListener('submit', e => {
   e.preventDefault();
   state.config.name = document.getElementById('cfgName').value.trim() || 'CaixaMEI';
   state.config.pix = document.getElementById('cfgPix').value.trim();
-  state.config.dasValue = parseBRL(document.getElementById('cfgDasValue').value) || 86.05;
+
+  const dasRaw = document.getElementById('cfgDasValue').value.trim();
+  if (!dasRaw) {
+    state.config.dasCustom = false;
+    state.config.dasValue = getDasInfo().total;
+  } else {
+    const parsedDas = parseBRL(dasRaw);
+    if (isNaN(parsedDas) || parsedDas < 0) {
+      showToast('Informe um valor válido para o DAS (ou deixe vazio para automático).');
+      document.getElementById('cfgDasValue').focus();
+      return;
+    }
+    const regime = state.config.regime || 'mei_110';
+    if (regime === 'nano_55') {
+      state.config.dasCustom = false;
+      state.config.dasValue = 0;
+    } else if (regime === 'me_360') {
+      state.config.dasCustom = parsedDas > 0;
+      state.config.dasValue = parsedDas;
+    } else {
+      const table = regime === 'mei_caminhoneiro' ? DAS_2026.caminhoneiro : DAS_2026.padrao;
+      const autoVal = (table[state.config.activity || 'servicos'] || table.servicos).total;
+      state.config.dasCustom = parsedDas > 0 && Math.abs(parsedDas - autoVal) > 0.001;
+      state.config.dasValue = parsedDas > 0 ? parsedDas : autoVal;
+    }
+  }
+
   const keyEl = document.getElementById('cfgGeminiKey');
   if (keyEl) state.config.geminiApiKey = keyEl.value.trim();
   saveState();
@@ -804,10 +1105,17 @@ document.getElementById('configForm').addEventListener('submit', e => {
 });
 
 document.getElementById('resetDemoBtn').addEventListener('click', () => {
-  state = defaultState();
-  saveState();
-  renderAll();
-  showToast('Dados de exemplo restaurados.');
+  openConfirmModal(
+    'Isso vai substituir todos os seus lançamentos, cobranças e configurações pelos dados de exemplo. Deseja continuar?',
+    () => {
+      state = defaultState();
+      saveState();
+      renderAll();
+      showToast('Dados de exemplo restaurados.');
+    },
+    'Sim, restaurar',
+    'Restaurar dados de exemplo?'
+  );
 });
 
 document.getElementById('resetAllBtn').addEventListener('click', () => {
@@ -817,8 +1125,10 @@ document.getElementById('resetAllBtn').addEventListener('click', () => {
         name: 'CaixaMEI',
         pix: '',
         dasValue: 86.05,
+        dasCustom: false,
         activity: 'servicos',
         regime: 'mei_110',
+        startMonth: 0,
         geminiApiKey: state.config.geminiApiKey || ''
       },
       transactions: [],
@@ -826,7 +1136,7 @@ document.getElementById('resetAllBtn').addEventListener('click', () => {
       dasPaid: Array(12).fill(false)
     };
     saveState();
-  renderAll();
+    renderAll();
     showToast('Tudo zerado! Pronto para começar do zero.');
   });
 });
@@ -1045,7 +1355,7 @@ document.getElementById('installPwaBtn').addEventListener('click', async () => {
 });
 
 // Service Worker registration
-if ('serviceWorker' in navigator) {
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   });
