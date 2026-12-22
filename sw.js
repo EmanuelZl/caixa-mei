@@ -1,4 +1,4 @@
-const CACHE_NAME = 'caixamei-v21';
+const CACHE_NAME = 'caixamei-v22';
 const ASSETS = [
   './',
   './index.html',

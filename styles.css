@@ -705,6 +705,38 @@ input:focus {
   gap: 14px;
 }
 
+.modal-sticky-head {
+  position: sticky;
+  top: -18px;
+  margin: -18px -18px 0 -18px;
+  padding: 12px 14px 10px 18px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius) var(--radius) 0 0;
+  z-index: 5;
+}
+
+.modal-close-x {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 1.05rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.modal-close-x:hover,
+.modal-close-x:focus-visible {
+  background: var(--border);
+}
+
 .toast {
   position: fixed;
   top: 16px;

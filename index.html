@@ -720,6 +720,38 @@ input:focus {
   gap: 14px;
 }
 
+.modal-sticky-head {
+  position: sticky;
+  top: -18px;
+  margin: -18px -18px 0 -18px;
+  padding: 12px 14px 10px 18px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius) var(--radius) 0 0;
+  z-index: 5;
+}
+
+.modal-close-x {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 1.05rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.modal-close-x:hover,
+.modal-close-x:focus-visible {
+  background: var(--border);
+}
+
 .toast {
   position: fixed;
   top: 16px;
@@ -1348,8 +1380,8 @@ input:focus {
             <div class="pix-meta">Recebedor: <strong>Emanuel - C6</strong> • Valor livre no seu app do banco</div>
             <div class="pix-key-code" id="donatePixKeyText">f39d8a4a-5bc6-401a-90d7-753fb3c993ef</div>
             <div class="action-row" style="justify-content:center;">
-              <button id="copyDonateBrCodeBtn" type="button" class="btn btn-primary">Copiar Pix Copia e Cola</button>
-              <button id="copyDonateKeyBtn" type="button" class="btn btn-outline">Copiar Chave Pix</button>
+              <button id="copyDonateBrCodeBtn" type="button" class="btn btn-primary">Copiar Pix (Copia e Cola)</button>
+              <button id="copyDonateKeyBtn" type="button" class="btn btn-outline">Copiar só a Chave</button>
             </div>
           </div>
         </article>
@@ -1571,13 +1603,13 @@ input:focus {
 
   <!-- Modal CaixaMEI Pro -->
   <div id="proModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="proModalTitle">
-    <div class="modal-card" style="max-height: 92dvh; overflow-y: auto;">
-      <div class="card-head">
-        <div>
+    <div id="proModalCard" class="modal-card" style="max-height: 92dvh; overflow-y: auto;">
+      <div class="card-head modal-sticky-head" style="flex-wrap: nowrap;">
+        <div style="min-width:0;">
           <h3 id="proModalTitle">CaixaMEI Pro</h3>
           <span id="proModalReason" class="eyebrow">Desbloqueie os recursos avançados do seu negócio</span>
         </div>
-        <button id="closeProModalBtn" type="button" class="btn-link">Fechar</button>
+        <button id="closeProModalBtn" type="button" class="modal-close-x" aria-label="Fechar janela" title="Fechar">✕</button>
       </div>
 
       <ul class="pro-perks">
@@ -1620,8 +1652,8 @@ input:focus {
           <div class="pix-meta">Recebedor: <strong>Emanuel - C6</strong> • Chave aleatória</div>
           <div class="pix-key-code" id="proPixKeyText">f39d8a4a-5bc6-401a-90d7-753fb3c993ef</div>
           <div class="action-row" style="justify-content:center;">
-            <button id="copyProBrCodeBtn" type="button" class="btn btn-outline">Copiar Pix Copia e Cola</button>
-            <button id="copyProPixKeyBtn" type="button" class="btn btn-outline">Copiar Chave Pix</button>
+            <button id="copyProBrCodeBtn" type="button" class="btn btn-outline">Copiar Pix (Copia e Cola)</button>
+            <button id="copyProPixKeyBtn" type="button" class="btn btn-outline">Copiar só a Chave</button>
           </div>
         </div>
 
@@ -1632,6 +1664,9 @@ input:focus {
         </div>
         <div class="action-row">
           <button id="checkSubBtn" type="button" class="btn btn-outline" style="flex:1;">Já sou Pro / Desenvolvedor — Ativar</button>
+        </div>
+        <div class="action-row">
+          <button id="closeProModalBottomBtn" type="button" class="btn btn-outline" style="flex:1;">Fechar</button>
         </div>
       </form>
     </div>
@@ -2784,13 +2819,18 @@ function openProModal(reasonText) {
   setProStatus('', '');
   updateProPixUI();
   proModal.classList.remove('hidden');
-  proEmailInput.focus();
+  const card = document.getElementById('proModalCard');
+  if (card) card.scrollTop = 0;
+  const closeBtn = document.getElementById('closeProModalBtn');
+  if (closeBtn) closeBtn.focus({ preventScroll: true });
 }
 
 function closeProModal() {
   proModal.classList.add('hidden');
   restoreFocus();
 }
+
+document.getElementById('closeProModalBottomBtn').addEventListener('click', closeProModal);
 
 document.querySelectorAll('input[name="proPlan"]').forEach(radio => {
   radio.addEventListener('change', updateProPixUI);

@@ -1142,13 +1142,18 @@ function openProModal(reasonText) {
   setProStatus('', '');
   updateProPixUI();
   proModal.classList.remove('hidden');
-  proEmailInput.focus();
+  const card = document.getElementById('proModalCard');
+  if (card) card.scrollTop = 0;
+  const closeBtn = document.getElementById('closeProModalBtn');
+  if (closeBtn) closeBtn.focus({ preventScroll: true });
 }
 
 function closeProModal() {
   proModal.classList.add('hidden');
   restoreFocus();
 }
+
+document.getElementById('closeProModalBottomBtn').addEventListener('click', closeProModal);
 
 document.querySelectorAll('input[name="proPlan"]').forEach(radio => {
   radio.addEventListener('change', updateProPixUI);
