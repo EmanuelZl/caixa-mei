@@ -1,30 +1,31 @@
-# Como ativar os pagamentos reais do CaixaMEI Pro na Vercel
+# Como liberar clientes CaixaMEI Pro (Pix Direto + Vercel)
 
-O backend do **CaixaMEI Pro** já está pronto na pasta `api/` (sem dependências pesadas — roda direto nas Vercel Serverless Functions). Para começar a cobrar com **Pix e Cartão** pelo Mercado Pago e liberar automaticamente os 3 recursos Pro (**Leitor de Nota com IA**, **Resumo DASN em PDF** e **Backup/Restauração .json**), configure apenas 5 variáveis de ambiente na Vercel:
+O CaixaMEI já recebe pagamentos diretamente na sua **chave Pix** (com QR Code oficial, Pix Copia e Cola e envio de comprovante no WhatsApp) — sem precisar abrir conta em gateway nem pagar taxas.
 
-## 1. Criar banco de assinaturas grátis na Vercel (Upstash Redis)
-1. Abra seu projeto **caixa-mei** no painel da [Vercel](https://vercel.com).
-2. Vá na aba **Storage** → clique em **Create Database** → escolha **Upstash** (Redis — plano grátis).
-3. Conecte ao projeto `caixa-mei`. A Vercel cria automaticamente `KV_REST_API_URL` e `KV_REST_API_TOKEN` (ou `UPSTASH_REDIS_REST_URL` e `UPSTASH_REDIS_REST_TOKEN`).
+## Como liberar um cliente após receber o Pix
+1. O cliente paga o Pix (**R$ 9,90/mês** ou **R$ 79,90/ano**) e envia o comprovante + e-mail dele no seu WhatsApp.
+2. Abra o projeto **caixa-mei** na [Vercel](https://vercel.com) → **Settings → Environment Variables**.
+3. Crie ou edite a variável **`PRO_EMAILS`** adicionando o e-mail do cliente (separados por vírgula):
+   - Sem data fixa: `cliente@gmail.com`
+   - Com validade (recomendado): `cliente@gmail.com:mensal:2027-01-21` ou `maria@gmail.com:anual:2027-12-21`
+4. Salve e clique em **Deployments → Redeploy**.
+5. Assim que o cliente clicar em **"Já sou Pro — Ativar"** e digitar o e-mail dele, o plano Pro libera automaticamente!
 
-## 2. Criar credenciais no Mercado Pago (Pix + Cartão)
-1. Acesse [Mercado Pago Developers](https://www.mercadopago.com.br/developers/panel) → **Suas integrações** → **Criar aplicação** (Checkout Pro).
-2. Copie o **Access Token de Produção** (`APP_USR-...`).
-3. Em **Webhooks**, cadastre a URL:
-   `https://caixa-mei-amber.vercel.app/api/webhook`
-   e marque o evento **Pagamentos (`payment`)**. Copie a **Assinatura secreta** gerada.
+## Variáveis de Ambiente na Vercel
 
-## 3. Adicionar as variáveis na Vercel
-No painel do projeto na Vercel, vá em **Settings → Environment Variables** e adicione:
+| Variável | Obrigatória? | Para que serve |
+| :--- | :--- | :--- |
+| `ADMIN_EMAILS` | Sim (para você) | Seus e-mails de desenvolvedor (acesso Pro vitalício grátis) |
+| `PRO_EMAILS` | Conforme vender | E-mails de clientes que pagaram via Pix |
+| `SESSION_SECRET` | Sim | Chave aleatória usada para assinar os tokens Pro |
+| `GEMINI_API_KEY` | Para IA no servidor | Sua chave da API Gemini para o Leitor de Nota Pro funcionar sem o cliente configurar chave |
+| `APP_URL` | Sim | `https://caixa-mei-amber.vercel.app` |
+| `MP_ACCESS_TOKEN` / `KV_REST_API_*` | Opcional | Só se no futuro quiser automatizar checkout com Mercado Pago + Upstash Redis |
 
-| Variável | Valor |
-| :--- | :--- |
-| `MP_ACCESS_TOKEN` | Seu Access Token do Mercado Pago |
-| `MP_WEBHOOK_SECRET` | Sua assinatura secreta de Webhooks do Mercado Pago |
-| `GEMINI_API_KEY` | Sua chave da API Gemini (usada no servidor para o Leitor de Nota Pro) |
-| `SESSION_SECRET` | Uma senha aleatória longa (ex.: 32+ caracteres) para assinar tokens Pro |
-| `ADMIN_EMAILS` | Seu(s) e-mail(s) de desenvolvedor (separados por vírgula) — libera o Pro grátis e vitalício para você! |
-| `APP_URL` | `https://caixa-mei-amber.vercel.app` |
+## Configurar Firebase (Login + Nuvem isolada por usuário)
+O projeto Firebase **`caixa---mei`** já está conectado no CaixaMEI. Para finalizar no [Firebase Console](https://console.firebase.google.com/project/caixa---mei):
+1. **Authentication → Sign-in method**: ative **E-mail/senha** e **Google**.
+2. **Authentication → Settings → Authorized domains**: adicione **`caixa-mei-amber.vercel.app`** (sem `https://`).
+3. **Firestore Database**: clique em **Criar banco de dados** (plano gratuito Spark, região `southamerica-east1`).
+4. **Firestore Database → Regras (Rules)**: cole o conteúdo do arquivo `firestore.rules` deste repositório e clique em **Publicar**.
 
-## 4. Fazer Redeploy
-Clique em **Deployments → Redeploy** na Vercel (ou envie um commit no GitHub). Pronto! Os pagamentos via Pix e Cartão já ativam o plano Pro automaticamente.

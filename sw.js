@@ -1,4 +1,4 @@
-const CACHE_NAME = 'caixamei-v18';
+const CACHE_NAME = 'caixamei-v20';
 const ASSETS = [
   './',
   './index.html',
@@ -26,8 +26,8 @@ self.addEventListener('fetch', event => {
   const req = event.request;
   const url = new URL(req.url);
 
-  // Never cache API calls or non-GET requests
-  if (req.method !== 'GET' || url.pathname.startsWith('/api/')) {
+  // Never cache cross-origin (Firebase, QR API, etc.), API calls, or non-GET requests
+  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
     return;
   }
 

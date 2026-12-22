@@ -897,3 +897,71 @@ input:focus {
   border-color: var(--success);
   color: var(--success);
 }
+
+.pix-pay-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  text-align: center;
+}
+
+.pix-qr-img {
+  width: 176px;
+  height: 176px;
+  border-radius: 10px;
+  background: #ffffff;
+  padding: 8px;
+  border: 1px solid var(--border);
+  object-fit: contain;
+}
+
+.pix-key-code {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.74rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.pix-meta {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.cloud-auth-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 540px) {
+  .cloud-auth-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cloud-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.cloud-divider::before,
+.cloud-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}

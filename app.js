@@ -138,7 +138,8 @@ let deferredPrompt = null;
 const PRO_FEATURE_MESSAGES = {
   ai_receipt: 'O Leitor de Nota / Recibo com IA é exclusivo do CaixaMEI Pro.',
   pdf_export: 'O Resumo da Declaração Anual (DASN) em PDF é exclusivo do CaixaMEI Pro. A exportação em CSV continua grátis!',
-  backup_restore: 'O Backup e Restauração (.json) é exclusivo do CaixaMEI Pro.'
+  backup_restore: 'O Backup e Restauração (.json) é exclusivo do CaixaMEI Pro.',
+  cloud_sync: 'A Sincronização na Nuvem (Firebase) é exclusiva do CaixaMEI Pro.'
 };
 
 function isPro() {
@@ -158,11 +159,14 @@ function requirePro(featureKey, onAllowed) {
   openProModal(PRO_FEATURE_MESSAGES[featureKey] || 'Recurso exclusivo do CaixaMEI Pro.');
 }
 
-function saveState() {
+function saveState(skipCloud) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     // Ignore storage quota errors
+  }
+  if (!skipCloud && typeof scheduleCloudPush === 'function') {
+    scheduleCloudPush();
   }
 }
 
@@ -546,6 +550,7 @@ function renderAll() {
   renderDas();
   renderConfig();
   renderProUI();
+  if (typeof renderCloudUI === 'function') renderCloudUI();
 }
 
 let pendingDeleteAction = null;
@@ -978,6 +983,137 @@ async function analyzeReceiptWithGemini(base64Data, mimeType) {
   throw new Error(lastError);
 }
 
+// Direct Pix + WhatsApp configuration for CaixaMEI Pro & Donations
+const PIX_DIRECT = {
+  key: 'f39d8a4a-5bc6-401a-90d7-753fb3c993ef',
+  receiverLabel: 'Emanuel - C6',
+  merchantName: 'EMANUEL C6',
+  merchantCity: 'BELEM',
+  whatsapp: '5591983745371',
+  plans: {
+    monthly: { label: 'Mensal', price: 9.90, priceText: 'R$ 9,90', txid: 'CAIXAMEIMENSAL' },
+    annual: { label: 'Anual', price: 79.90, priceText: 'R$ 79,90', txid: 'CAIXAMEIANUAL' }
+  }
+};
+
+function emvField(id, value) {
+  const str = String(value || '');
+  return id + String(str.length).padStart(2, '0') + str;
+}
+
+function crc16Ccitt(str) {
+  let crc = 0xFFFF;
+  for (let i = 0; i < str.length; i++) {
+    crc ^= (str.charCodeAt(i) & 0xFF) << 8;
+    for (let j = 0; j < 8; j++) {
+      if (crc & 0x8000) crc = ((crc << 1) ^ 0x1021) & 0xFFFF;
+      else crc = (crc << 1) & 0xFFFF;
+    }
+  }
+  return crc.toString(16).toUpperCase().padStart(4, '0');
+}
+
+function buildPixBrCode({ key, name, city, amount, txid }) {
+  const cleanName = String(name || 'CAIXAMEI')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 25) || 'CAIXAMEI';
+  const cleanCity = String(city || 'BELEM')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 15) || 'BELEM';
+  const cleanTxid = String(txid || '***').replace(/[^A-Za-z0-9*]/g, '').slice(0, 25) || '***';
+
+  const merchantAccount = emvField('00', 'br.gov.bcb.pix') + emvField('01', String(key).trim());
+  let payload = ''
+    + emvField('00', '01')
+    + emvField('26', merchantAccount)
+    + emvField('52', '0000')
+    + emvField('53', '986');
+  if (amount && Number(amount) > 0) {
+    payload += emvField('54', Number(amount).toFixed(2));
+  }
+  payload += ''
+    + emvField('58', 'BR')
+    + emvField('59', cleanName)
+    + emvField('60', cleanCity)
+    + emvField('62', emvField('05', cleanTxid))
+    + '6304';
+  return payload + crc16Ccitt(payload);
+}
+
+function getSelectedProPlan() {
+  const el = document.querySelector('input[name="proPlan"]:checked');
+  const key = el && PIX_DIRECT.plans[el.value] ? el.value : 'annual';
+  return { key, ...PIX_DIRECT.plans[key] };
+}
+
+function getProPixBrCode() {
+  const plan = getSelectedProPlan();
+  return buildPixBrCode({
+    key: PIX_DIRECT.key,
+    name: PIX_DIRECT.merchantName,
+    city: PIX_DIRECT.merchantCity,
+    amount: plan.price,
+    txid: plan.txid
+  });
+}
+
+function getDonatePixBrCode() {
+  return buildPixBrCode({
+    key: PIX_DIRECT.key,
+    name: PIX_DIRECT.merchantName,
+    city: PIX_DIRECT.merchantCity,
+    amount: 0,
+    txid: '***'
+  });
+}
+
+function qrUrlForPayload(payload) {
+  return `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=6&data=${encodeURIComponent(payload)}`;
+}
+
+async function copyTextWithFeedback(text, successMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(successMsg);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+      showToast(successMsg);
+    } catch {
+      showToast('Copie a chave exibida na tela.');
+    }
+    document.body.removeChild(ta);
+  }
+}
+
+function updateProPixUI() {
+  const plan = getSelectedProPlan();
+  const brCode = getProPixBrCode();
+  const headerEl = document.getElementById('proPixHeader');
+  const qrEl = document.getElementById('proPixQrImg');
+  if (headerEl) headerEl.textContent = `Pague ${plan.priceText} via Pix (${plan.label})`;
+  if (qrEl) {
+    qrEl.classList.remove('hidden');
+    qrEl.onerror = () => qrEl.classList.add('hidden');
+    qrEl.src = qrUrlForPayload(brCode);
+  }
+}
+
+function initDonatePixUI() {
+  const qrEl = document.getElementById('donateQrImg');
+  if (qrEl && !qrEl.dataset.loaded) {
+    qrEl.dataset.loaded = '1';
+    qrEl.onerror = () => qrEl.classList.add('hidden');
+    qrEl.src = qrUrlForPayload(getDonatePixBrCode());
+  }
+}
+
 // Modal CaixaMEI Pro
 const proModal = document.getElementById('proModal');
 const proModalReason = document.getElementById('proModalReason');
@@ -1003,6 +1139,7 @@ function openProModal(reasonText) {
     proEmailInput.value = state.subscription.email;
   }
   setProStatus('', '');
+  updateProPixUI();
   proModal.classList.remove('hidden');
   proEmailInput.focus();
 }
@@ -1011,6 +1148,26 @@ function closeProModal() {
   proModal.classList.add('hidden');
   restoreFocus();
 }
+
+document.querySelectorAll('input[name="proPlan"]').forEach(radio => {
+  radio.addEventListener('change', updateProPixUI);
+});
+
+document.getElementById('copyProBrCodeBtn').addEventListener('click', () => {
+  copyTextWithFeedback(getProPixBrCode(), 'Pix Copia e Cola copiado! Cole no app do seu banco.');
+});
+
+document.getElementById('copyProPixKeyBtn').addEventListener('click', () => {
+  copyTextWithFeedback(PIX_DIRECT.key, 'Chave Pix copiada!');
+});
+
+document.getElementById('copyDonateBrCodeBtn').addEventListener('click', () => {
+  copyTextWithFeedback(getDonatePixBrCode(), 'Pix Copia e Cola de doação copiado! Obrigado pelo apoio.');
+});
+
+document.getElementById('copyDonateKeyBtn').addEventListener('click', () => {
+  copyTextWithFeedback(PIX_DIRECT.key, 'Chave Pix copiada! Obrigado pelo apoio.');
+});
 
 document.getElementById('closeProModalBtn').addEventListener('click', closeProModal);
 proModal.addEventListener('click', e => {
@@ -1101,37 +1258,23 @@ async function verifySubscriptionByEmail(email, paymentId, silentFallback) {
   }
 }
 
-document.getElementById('proCheckoutForm').addEventListener('submit', async e => {
+document.getElementById('proCheckoutForm').addEventListener('submit', e => {
   e.preventDefault();
   const email = proEmailInput.value.trim().toLowerCase();
-  const planEl = document.querySelector('input[name="proPlan"]:checked');
-  const plan = planEl ? planEl.value : 'annual';
   if (!email) {
-    setProStatus('Informe seu e-mail para continuar.', 'error');
+    setProStatus('Informe seu e-mail antes de enviar o comprovante (é nele que liberamos o Pro).', 'error');
     proEmailInput.focus();
     return;
   }
-  startCheckoutBtn.disabled = true;
-  setProStatus('Gerando link de pagamento seguro (Pix / Cartão)...', '');
-  try {
-    const resp = await fetch('/api/create-checkout', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, plan })
-    });
-    const data = await resp.json().catch(() => ({}));
-    if (resp.ok && data.checkoutUrl) {
-      state.subscription.email = email;
-      saveState();
-      window.location.href = data.checkoutUrl;
-      return;
-    }
-    setProStatus(data.error || 'Checkout ainda não configurado na Vercel. Configure MP_ACCESS_TOKEN nas variáveis de ambiente (veja SETUP_PRO.md).', 'error');
-  } catch {
-    setProStatus('Não foi possível iniciar o pagamento agora. Verifique sua conexão.', 'error');
-  } finally {
-    startCheckoutBtn.disabled = false;
-  }
+  const plan = getSelectedProPlan();
+  state.subscription.email = email;
+  saveState();
+
+  const msg = `Olá! Acabei de fazer o Pix do CaixaMEI Pro (Plano ${plan.label} — ${plan.priceText}).\n\nSegue meu comprovante para liberar o acesso no e-mail:\n${email}`;
+  const waUrl = `https://wa.me/${PIX_DIRECT.whatsapp}?text=${encodeURIComponent(msg)}`;
+  window.open(waUrl, '_blank', 'noopener,noreferrer');
+  setProStatus('WhatsApp aberto! Envie o comprovante do Pix por lá e, assim que liberarmos, clique em "Já sou Pro — Ativar" abaixo.', 'success');
+  showToast('Abrindo WhatsApp para envio do comprovante!');
 });
 
 checkSubBtn.addEventListener('click', () => {
@@ -1863,6 +2006,278 @@ document.getElementById('installPwaBtn').addEventListener('click', async () => {
   document.getElementById('installPwaBtn').classList.add('hidden');
 });
 
+// Firebase Authentication & Cloud Firestore Sync (per-user isolated backup)
+const FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyB-cAyv2hUvsdiIU0HBWLQMyaUWRAxzvIA',
+  authDomain: 'caixa---mei.firebaseapp.com',
+  projectId: 'caixa---mei',
+  storageBucket: 'caixa---mei.firebasestorage.app',
+  messagingSenderId: '191255875180',
+  appId: '1:191255875180:web:3dbe35a68a44ebc84c5249'
+};
+
+let fbSdk = null;
+let fbAuth = null;
+let fbDb = null;
+let cloudUser = null;
+let cloudLastSyncedAt = '';
+let cloudSyncTimer = null;
+
+function setCloudError(msg) {
+  const el = document.getElementById('cloudErrorBox');
+  if (!el) return;
+  if (!msg) {
+    el.textContent = '';
+    el.classList.add('hidden');
+  } else {
+    el.textContent = msg;
+    el.classList.remove('hidden');
+  }
+}
+
+function formatFirebaseError(err) {
+  const code = err && err.code ? String(err.code) : '';
+  if (code === 'auth/unauthorized-domain') {
+    return 'Domínio não autorizado no Firebase. Adicione caixa-mei-amber.vercel.app em Authentication → Settings → Authorized domains.';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return 'Método de login ainda não ativado no Firebase Console (Authentication → Sign-in method).';
+  }
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+    return 'E-mail ou senha incorretos.';
+  }
+  if (code === 'auth/email-already-in-use') {
+    return 'Este e-mail já tem cadastro. Clique em "Entrar com E-mail".';
+  }
+  if (code === 'auth/weak-password') {
+    return 'A senha precisa ter pelo menos 6 caracteres.';
+  }
+  if (code === 'auth/invalid-email') {
+    return 'Informe um e-mail válido.';
+  }
+  if (code === 'auth/popup-closed-by-user') {
+    return 'Login cancelado antes de concluir.';
+  }
+  if (code === 'permission-denied') {
+    return 'Permissão negada no Firestore. Publique as regras do arquivo firestore.rules no Firebase Console.';
+  }
+  return (err && err.message) ? err.message : 'Erro ao comunicar com o Firebase.';
+}
+
+function buildCloudSnapshot(user) {
+  return {
+    email: String((user && user.email) || '').trim(),
+    updatedAt: new Date().toISOString(),
+    appVersion: '2.1',
+    config: {
+      name: String(state.config.name || 'CaixaMEI').trim().slice(0, 120) || 'CaixaMEI',
+      pix: String(state.config.pix || '').trim().slice(0, 160),
+      dasValue: Number.isFinite(Number(state.config.dasValue))
+        ? Math.max(0, Math.min(100000, Number(state.config.dasValue)))
+        : 86.05,
+      dasCustom: Boolean(state.config.dasCustom),
+      activity: ['servicos', 'comercio', 'ambos'].includes(state.config.activity) ? state.config.activity : 'servicos',
+      regime: REGIMES[state.config.regime] ? state.config.regime : 'mei_110',
+      startMonth: Number.isInteger(Number(state.config.startMonth)) && Number(state.config.startMonth) >= 0 && Number(state.config.startMonth) <= 11
+        ? Number(state.config.startMonth)
+        : 0,
+      lastBackupAt: String(state.config.lastBackupAt || '').slice(0, 40)
+    },
+    transactions: Array.isArray(state.transactions) ? state.transactions.slice(0, 2000) : [],
+    billings: Array.isArray(state.billings) ? state.billings.slice(0, 1000) : [],
+    dasPaid: Array.from({ length: 12 }, (_, i) => Boolean(state.dasPaid && state.dasPaid[i]))
+  };
+}
+
+function renderCloudUI() {
+  const signedOutBox = document.getElementById('cloudSignedOutBox');
+  const signedInBox = document.getElementById('cloudSignedInBox');
+  const badge = document.getElementById('cloudBadge');
+  const summary = document.getElementById('cloudUserSummary');
+  if (!signedOutBox || !signedInBox || !badge) return;
+
+  if (cloudUser) {
+    signedOutBox.classList.add('hidden');
+    signedInBox.classList.remove('hidden');
+    const pro = isPro();
+    badge.textContent = pro ? (cloudLastSyncedAt ? `Sincronizado ${cloudLastSyncedAt}` : 'Nuvem Pro ativa') : 'Conectado (Grátis)';
+    badge.className = pro ? 'badge badge-pro' : 'badge badge-neutral';
+    summary.textContent = pro
+      ? `Conectado como ${cloudUser.email || cloudUser.uid} — seus dados são sincronizados na nuvem isolados na sua conta.`
+      : `Conectado como ${cloudUser.email || cloudUser.uid} — assine o CaixaMEI Pro para ativar o backup automático na nuvem entre aparelhos.`;
+  } else {
+    signedOutBox.classList.remove('hidden');
+    signedInBox.classList.add('hidden');
+    badge.textContent = 'Desconectado';
+    badge.className = 'badge badge-neutral';
+  }
+}
+
+async function ensureFirebaseReady() {
+  if (fbSdk && fbAuth && fbDb) return true;
+  if (!location.protocol.startsWith('http')) {
+    setCloudError('A nuvem Firebase funciona quando o app está aberto via HTTPS/HTTP.');
+    return false;
+  }
+  try {
+    const [appMod, authMod, fsMod] = await Promise.all([
+      import('https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js'),
+      import('https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js'),
+      import('https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js')
+    ]);
+    const app = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(FIREBASE_CONFIG);
+    fbAuth = authMod.getAuth(app);
+    fbDb = fsMod.getFirestore(app);
+    fbSdk = { appMod, authMod, fsMod };
+
+    authMod.onAuthStateChanged(fbAuth, async user => {
+      cloudUser = user || null;
+      setCloudError('');
+      if (user && user.email) {
+        if (!state.subscription || !state.subscription.active || state.subscription.email !== user.email.toLowerCase()) {
+          await verifySubscriptionByEmail(user.email, '', true);
+        }
+      }
+      renderCloudUI();
+    });
+    return true;
+  } catch (err) {
+    setCloudError(formatFirebaseError(err));
+    return false;
+  }
+}
+
+async function pushCloudData(showFeedback) {
+  if (!cloudUser || !isPro()) return;
+  if (!(await ensureFirebaseReady())) return;
+  setCloudError('');
+  try {
+    const { doc, setDoc } = fbSdk.fsMod;
+    const snap = buildCloudSnapshot(cloudUser);
+    await setDoc(doc(fbDb, 'users', cloudUser.uid), snap);
+    cloudLastSyncedAt = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    renderCloudUI();
+    if (showFeedback) showToast('Dados sincronizados na nuvem!');
+  } catch (err) {
+    setCloudError(formatFirebaseError(err));
+    if (showFeedback) showToast('Não foi possível sincronizar na nuvem.');
+  }
+}
+
+function scheduleCloudPush() {
+  if (!cloudUser || !isPro()) return;
+  clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = setTimeout(() => {
+    pushCloudData(false);
+  }, 1500);
+}
+
+async function pullCloudData() {
+  if (!cloudUser) return;
+  if (!(await ensureFirebaseReady())) return;
+  setCloudError('');
+  try {
+    const { doc, getDoc } = fbSdk.fsMod;
+    const ref = doc(fbDb, 'users', cloudUser.uid);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      showToast('Ainda não há backup salvo na nuvem para esta conta. Clique em "Sincronizar Agora" para enviar seus dados.');
+      return;
+    }
+    const raw = snap.data();
+    const parsed = parseAndSanitizeBackup(JSON.stringify({ exportedAt: raw.updatedAt || '', data: raw }));
+    if (!parsed) {
+      showToast('Os dados salvos na nuvem estão em um formato incompatível.');
+      return;
+    }
+    const txCount = parsed.state.transactions.length;
+    const billCount = parsed.state.billings.length;
+    openConfirmModal(
+      `Carregar os dados da nuvem (${txCount} lançamento(s) e ${billCount} cobrança(s)) para este aparelho? Isso vai substituir os dados locais atuais.`,
+      () => {
+        state = parsed.state;
+        saveState(true);
+        cloudLastSyncedAt = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+        renderAll();
+        showToast('Dados carregados da nuvem!');
+      },
+      'Sim, carregar',
+      'Carregar da nuvem?'
+    );
+  } catch (err) {
+    setCloudError(formatFirebaseError(err));
+    showToast('Erro ao carregar dados da nuvem.');
+  }
+}
+
+document.getElementById('fbGoogleBtn').addEventListener('click', async () => {
+  setCloudError('');
+  if (!(await ensureFirebaseReady())) return;
+  try {
+    const provider = new fbSdk.authMod.GoogleAuthProvider();
+    await fbSdk.authMod.signInWithPopup(fbAuth, provider);
+    showToast('Conta Google conectada!');
+  } catch (err) {
+    setCloudError(formatFirebaseError(err));
+  }
+});
+
+document.getElementById('fbEmailLoginBtn').addEventListener('click', async () => {
+  setCloudError('');
+  const email = document.getElementById('fbEmailInput').value.trim();
+  const pass = document.getElementById('fbPasswordInput').value;
+  if (!email || !pass) {
+    setCloudError('Informe seu e-mail e senha para entrar.');
+    return;
+  }
+  if (!(await ensureFirebaseReady())) return;
+  try {
+    await fbSdk.authMod.signInWithEmailAndPassword(fbAuth, email, pass);
+    document.getElementById('fbPasswordInput').value = '';
+    showToast('Login realizado com sucesso!');
+  } catch (err) {
+    setCloudError(formatFirebaseError(err));
+  }
+});
+
+document.getElementById('fbEmailSignupBtn').addEventListener('click', async () => {
+  setCloudError('');
+  const email = document.getElementById('fbEmailInput').value.trim();
+  const pass = document.getElementById('fbPasswordInput').value;
+  if (!email || pass.length < 6) {
+    setCloudError('Informe um e-mail válido e uma senha com pelo menos 6 caracteres.');
+    return;
+  }
+  if (!(await ensureFirebaseReady())) return;
+  try {
+    await fbSdk.authMod.createUserWithEmailAndPassword(fbAuth, email, pass);
+    document.getElementById('fbPasswordInput').value = '';
+    showToast('Conta criada com sucesso!');
+  } catch (err) {
+    setCloudError(formatFirebaseError(err));
+  }
+});
+
+document.getElementById('fbSyncNowBtn').addEventListener('click', () => {
+  requirePro('cloud_sync', () => pushCloudData(true));
+});
+
+document.getElementById('fbPullCloudBtn').addEventListener('click', () => {
+  requirePro('cloud_sync', () => pullCloudData());
+});
+
+document.getElementById('fbSignOutBtn').addEventListener('click', async () => {
+  if (!fbAuth || !fbSdk) return;
+  try {
+    await fbSdk.authMod.signOut(fbAuth);
+    cloudLastSyncedAt = '';
+    renderCloudUI();
+    showToast('Você saiu da conta da nuvem.');
+  } catch (err) {
+    setCloudError(formatFirebaseError(err));
+  }
+});
+
 // Service Worker registration
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', () => {
@@ -1870,5 +2285,9 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   });
 }
 bindCurrencyInputs();
+initDonatePixUI();
 renderAll();
 handlePaymentReturnAndSync();
+if (location.protocol.startsWith('http') && navigator.onLine) {
+  ensureFirebaseReady();
+}

@@ -1,0 +1,236 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — CaixaMEI (Firebase Project: caixa---mei)
+// ===============================================================
+//
+// This security rules file assumes a single per-user cloud backup
+// snapshot document per authenticated user:
+//
+// Collection: users
+// Document ID: {uid} (must equal request.auth.uid)
+// Access:
+//   - Owner-only get, create, update, delete.
+//   - Collection listing (list) is strictly denied to prevent user
+//     enumeration and cross-user PII exposure.
+//   - No subcollections or other root collections are permitted.
+//
+// Top-level Fields (strictly enforced via hasOnly + hasAll):
+//   - email: string (required, size <= 254)
+//       Must match request.auth.token.email (case-insensitive) when
+//       the auth token carries a non-null email claim.
+//   - updatedAt: string (required, ISO-8601 format, size <= 40)
+//       Client snapshot timestamp (e.g., new Date().toISOString()).
+//       Note: Regex validates ISO-8601 format, not calendar logic.
+//   - appVersion: string (required, size 1..16)
+//       CaixaMEI client version string (e.g., "2.1").
+//   - config: map (required, strictly allowed keys below; MUST NEVER
+//       contain geminiApiKey, subscription, plan, isAdmin, or role):
+//       - name: string (required, size <= 120)
+//       - pix: string (required, size <= 160)
+//       - dasValue: int or float (required, 0 <= dasValue <= 100000)
+//       - dasCustom: bool (required)
+//       - activity: string (required, in ['servicos', 'comercio', 'ambos'])
+//       - regime: string (required, in ['mei_110', 'mei_81', 'nano_55',
+//           'mei_caminhoneiro', 'me_360'])
+//       - startMonth: int (required, 0 <= startMonth <= 11)
+//       - lastBackupAt: string (optional, size <= 40)
+//   - transactions: list (required, size <= 2000)
+//       Note: CEL does not support loops over arbitrary-length lists;
+//       list length and Firestore's 1 MiB document cap bound payload size.
+//   - billings: list (required, size <= 1000)
+//   - dasPaid: list (required, exact size == 12, every element is bool)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request comes from an authenticated Firebase Auth user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the document at /users/{userId}
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Verify uid field (if ever present) matches the authenticated caller on create
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == request.auth.uid;
+    }
+
+    // Ensure uid field (if ever present) is not modified on update
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate required top-level fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate top-level document contains only allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate ISO-8601 timestamp string format and length bound
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+             dateStr.size() <= 40 &&
+             dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$");
+    }
+
+    // Validate a list type and enforce a maximum length bound
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    // Validate a map type and enforce strictly allowed keys
+    function isValidMap(mapData, allowedKeys) {
+      return mapData is map && mapData.keys().hasOnly(allowedKeys);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    // Validate snapshot email against the authenticated user's token email claim
+    function isValidSnapshotEmail(email) {
+      return email is string &&
+             email.size() <= 254 &&
+             (!('email' in request.auth.token) ||
+              request.auth.token.email == null ||
+              (request.auth.token.email is string &&
+               email.lower() == request.auth.token.email.lower()));
+    }
+
+    // Validate nested config map (strictly blocks geminiApiKey, subscription, plan, isAdmin, role)
+    function isValidConfig(cfg) {
+      let allowedConfigKeys = [
+        'name',
+        'pix',
+        'dasValue',
+        'dasCustom',
+        'activity',
+        'regime',
+        'startMonth',
+        'lastBackupAt'
+      ];
+      let requiredConfigKeys = [
+        'name',
+        'pix',
+        'dasValue',
+        'dasCustom',
+        'activity',
+        'regime',
+        'startMonth'
+      ];
+      let validActivities = ['servicos', 'comercio', 'ambos'];
+      let validRegimes = ['mei_110', 'mei_81', 'nano_55', 'mei_caminhoneiro', 'me_360'];
+
+      return isValidMap(cfg, allowedConfigKeys) &&
+             cfg.keys().hasAll(requiredConfigKeys) &&
+             cfg.name is string &&
+             cfg.name.size() <= 120 &&
+             cfg.pix is string &&
+             cfg.pix.size() <= 160 &&
+             (cfg.dasValue is int || cfg.dasValue is float) &&
+             cfg.dasValue >= 0 &&
+             cfg.dasValue <= 100000 &&
+             cfg.dasCustom is bool &&
+             cfg.activity is string &&
+             cfg.activity in validActivities &&
+             cfg.regime is string &&
+             cfg.regime in validRegimes &&
+             cfg.startMonth is int &&
+             cfg.startMonth >= 0 &&
+             cfg.startMonth <= 11 &&
+             (!('lastBackupAt' in cfg) ||
+              (cfg.lastBackupAt is string && cfg.lastBackupAt.size() <= 40));
+    }
+
+    // Validate fixed-length 12-month DAS payment boolean array
+    function isValidDasPaid(dasPaid) {
+      return dasPaid is list &&
+             dasPaid.size() == 12 &&
+             dasPaid[0] is bool &&
+             dasPaid[1] is bool &&
+             dasPaid[2] is bool &&
+             dasPaid[3] is bool &&
+             dasPaid[4] is bool &&
+             dasPaid[5] is bool &&
+             dasPaid[6] is bool &&
+             dasPaid[7] is bool &&
+             dasPaid[8] is bool &&
+             dasPaid[9] is bool &&
+             dasPaid[10] is bool &&
+             dasPaid[11] is bool;
+    }
+
+    // Validate complete CaixaMEI cloud backup snapshot document
+    function isValidUserSnapshot(data) {
+      let allowedTopLevel = [
+        'email',
+        'updatedAt',
+        'appVersion',
+        'config',
+        'transactions',
+        'billings',
+        'dasPaid'
+      ];
+
+      return data is map &&
+             hasOnlyAllowedFields(allowedTopLevel) &&
+             hasRequiredFields(allowedTopLevel) &&
+             isValidSnapshotEmail(data.email) &&
+             isValidDateString(data.updatedAt) &&
+             data.appVersion is string &&
+             data.appVersion.size() >= 1 &&
+             data.appVersion.size() <= 16 &&
+             isValidConfig(data.config) &&
+             isValidList(data.transactions, 2000) &&
+             isValidList(data.billings, 1000) &&
+             isValidDasPaid(data.dasPaid);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Per-user CaixaMEI cloud backup snapshot (contains PII & financial data)
+    match /users/{uid} {
+      // Only the document owner may fetch their own snapshot; listing is forbidden
+      allow get: if isOwner(uid);
+      allow list: if false;
+
+      // Both create and update enforce ownership and full schema validation
+      allow create, update: if isOwner(uid) && isValidUserSnapshot(request.resource.data);
+
+      // Owner may delete their own cloud snapshot
+      allow delete: if isOwner(uid);
+    }
+
+    // ===============================================================
+    // Default Deny
+    // ===============================================================
+
+    // Strictly deny access to all other collections, documents, and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
