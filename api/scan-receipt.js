@@ -1,5 +1,6 @@
 import {
   MONTHLY_AI_SCAN_LIMIT,
+  getEnvProSubscription,
   getSubscription,
   incrementMonthlyScanCount,
   isAdminEmail,
@@ -53,7 +54,10 @@ export default async function handler(req, res) {
     return sendJson(res, 403, { error: 'Assinatura CaixaMEI Pro necessária para usar o Leitor de Nota com IA.' });
   }
 
-  if (!isAdminEmail(verified.email) && isStoreConfigured()) {
+  const envSub = getEnvProSubscription(verified.email);
+  const hasEnvPro = Boolean(envSub && envSub.active);
+
+  if (!isAdminEmail(verified.email) && !hasEnvPro && isStoreConfigured()) {
     const sub = await getSubscription(verified.email);
     if (!sub || !sub.expiresAt || new Date(sub.expiresAt).getTime() <= Date.now()) {
       return sendJson(res, 403, { error: 'Sua assinatura CaixaMEI Pro expirou. Renove para continuar usando a IA.' });

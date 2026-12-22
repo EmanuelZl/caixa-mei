@@ -1,5 +1,6 @@
 import {
   activateFromMercadoPagoPayment,
+  getEnvProSubscription,
   getSubscription,
   isAdminEmail,
   isStoreConfigured,
@@ -32,11 +33,32 @@ export default async function handler(req, res) {
     });
   }
 
+  if (isValidEmail(email)) {
+    const envSub = getEnvProSubscription(email);
+    if (envSub) {
+      if (!envSub.active) {
+        return sendJson(res, 200, {
+          active: false,
+          email,
+          error: 'Sua assinatura Pro expirou. Envie um novo Pix para renovar.'
+        });
+      }
+      return sendJson(res, 200, {
+        active: true,
+        isAdmin: false,
+        email: envSub.email,
+        plan: envSub.plan,
+        expiresAt: envSub.expiresAt,
+        token: signProToken(envSub.email, envSub.tokenExp)
+      });
+    }
+  }
+
   if (!isStoreConfigured()) {
-    return sendJson(res, 503, {
+    return sendJson(res, 200, {
       active: false,
-      code: 'STORE_NOT_CONFIGURED',
-      error: 'Banco de assinaturas ainda não configurado no servidor.'
+      email,
+      error: 'Ainda não encontramos uma assinatura ativa para este e-mail. Se acabou de pagar via Pix, envie o comprovante no WhatsApp para liberação!'
     });
   }
 

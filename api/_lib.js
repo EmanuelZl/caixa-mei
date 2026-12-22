@@ -4,13 +4,13 @@ export const PLANS = {
   monthly: {
     id: 'monthly',
     title: 'CaixaMEI Pro — Mensal',
-    price: 14.90,
+    price: 9.90,
     days: 31
   },
   annual: {
     id: 'annual',
     title: 'CaixaMEI Pro — Anual',
-    price: 99.90,
+    price: 79.90,
     days: 366
   }
 };
@@ -33,6 +33,45 @@ export function isAdminEmail(email) {
     .map(s => s.trim().toLowerCase())
     .filter(Boolean);
   return list.includes(norm);
+}
+
+// Supports PRO_EMAILS entries like:
+//   "cliente@gmail.com"
+//   "cliente@gmail.com:2027-01-21"
+//   "cliente@gmail.com:annual:2027-12-21"
+export function getEnvProSubscription(email) {
+  const norm = normalizeEmail(email);
+  if (!norm) return null;
+  const entries = String(process.env.PRO_EMAILS || '')
+    .split(/[,;\n]+/)
+    .map(s => s.trim())
+    .filter(Boolean);
+
+  for (const rawEntry of entries) {
+    const parts = rawEntry.split(':').map(s => s.trim());
+    const entryEmail = normalizeEmail(parts[0]);
+    if (entryEmail !== norm) continue;
+
+    let plan = 'monthly';
+    let expiresAt = '';
+    for (let i = 1; i < parts.length; i++) {
+      const p = parts[i].toLowerCase();
+      if (p === 'monthly' || p === 'mensal') {
+        plan = 'monthly';
+      } else if (p === 'annual' || p === 'anual') {
+        plan = 'annual';
+      } else if (/^\d{4}-\d{2}-\d{2}$/.test(p)) {
+        expiresAt = new Date(`${p}T23:59:59.000Z`).toISOString();
+      }
+    }
+
+    if (expiresAt && new Date(expiresAt).getTime() <= Date.now()) {
+      return { active: false, expired: true, email: norm, plan, expiresAt };
+    }
+    const tokenExp = expiresAt || new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
+    return { active: true, email: norm, plan, expiresAt, tokenExp };
+  }
+  return null;
 }
 
 export function sendJson(res, status, data) {
