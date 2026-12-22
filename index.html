@@ -1231,6 +1231,49 @@ input:focus {
           <div id="cloudErrorBox" class="pro-status-box is-error hidden"></div>
         </article>
 
+        <article id="adminPanelCard" class="card highlight-card hidden">
+          <div class="card-head">
+            <div>
+              <h3>Painel Admin — Liberar Clientes Pro</h3>
+              <span class="eyebrow">Visível apenas para você (Desenvolvedor). Libere ou renove clientes via Pix em 1 toque.</span>
+            </div>
+            <span class="badge badge-pro">Admin</span>
+          </div>
+
+          <div id="adminAuthHint" class="pro-status-box">
+            Para salvar liberações na nuvem, conecte sua conta Google de desenvolvedor acima (<strong>Entrar com Google</strong> em Conta &amp; Nuvem).
+          </div>
+
+          <form id="adminGrantForm" class="stack-form">
+            <div class="cloud-auth-grid">
+              <label>
+                <span>E-mail do cliente</span>
+                <input id="adminGrantEmail" type="email" required placeholder="cliente@gmail.com" />
+              </label>
+              <label>
+                <span>Plano liberado</span>
+                <select id="adminGrantPlan">
+                  <option value="weekly">Semanal — 7 dias</option>
+                  <option value="monthly" selected>Mensal — 31 dias (R$ 9,90)</option>
+                  <option value="annual">Anual — 366 dias (R$ 79,90)</option>
+                  <option value="lifetime">Vitalício (sem validade)</option>
+                </select>
+              </label>
+            </div>
+            <label>
+              <span>Observação (opcional)</span>
+              <input id="adminGrantNote" type="text" maxlength="120" placeholder="Ex: Pix R$ 9,90 recebido no WhatsApp" />
+            </label>
+            <div class="action-row">
+              <button id="adminGrantBtn" type="submit" class="btn btn-primary">Liberar Pro Agora</button>
+              <button id="adminRefreshGrantsBtn" type="button" class="btn btn-outline">Atualizar Lista</button>
+            </div>
+          </form>
+
+          <div id="adminErrorBox" class="pro-status-box is-error hidden"></div>
+          <div id="adminGrantsList" class="billing-list"></div>
+        </article>
+
         <article class="card">
           <h2>Configurações do Negócio</h2>
           <form id="configForm" class="stack-form">
@@ -2119,15 +2162,15 @@ function renderProUI() {
   if (pro) {
     const sub = state.subscription;
     const planLabel = sub.isAdmin || sub.plan === 'developer'
-      ? 'Desenvolvedor (Vitalício)'
-      : (sub.plan === 'annual' ? 'Pro Anual' : 'Pro Mensal');
-    const expDate = sub.expiresAt && !sub.isAdmin && sub.plan !== 'developer' && !isNaN(new Date(sub.expiresAt).getTime())
+      ? 'Administrador (Desenvolvedor Vitalício)'
+      : (sub.plan === 'lifetime' ? 'Pro Vitalício' : (sub.plan === 'annual' ? 'Pro Anual' : (sub.plan === 'weekly' ? 'Pro Semanal' : 'Pro Mensal')));
+    const expDate = sub.expiresAt && !sub.isAdmin && sub.plan !== 'developer' && sub.plan !== 'lifetime' && !isNaN(new Date(sub.expiresAt).getTime())
       ? ` • Válido até ${new Date(sub.expiresAt).toLocaleDateString('pt-BR')}`
       : '';
     planCard.classList.add('highlight-card');
     planBadge.textContent = 'CaixaMEI Pro ✓';
     planBadge.className = 'badge badge-pro';
-    planSubtitle.textContent = `${planLabel}${sub.email ? ' (' + sub.email + ')' : ''}${expDate} — IA nas notas, PDF e Backup liberados.`;
+    planSubtitle.textContent = `${planLabel}${sub.email ? ' (' + sub.email + ')' : ''}${expDate} — IA nas notas, PDF, Backup e Nuvem liberados.`;
     openProBtn.textContent = 'Ver planos Pro';
     verifyProBtn.textContent = 'Atualizar status';
     logoutProBtn.classList.remove('hidden');
@@ -2135,11 +2178,12 @@ function renderProUI() {
     planCard.classList.remove('highlight-card');
     planBadge.textContent = 'Plano Grátis';
     planBadge.className = 'badge badge-neutral';
-    planSubtitle.textContent = 'Controle diário, DAS e CSV grátis. Assine o Pro para liberar IA nas notas, PDF e Backup.';
+    planSubtitle.textContent = 'Controle diário, DAS e CSV grátis. Assine o Pro para liberar IA nas notas, PDF, Backup e Nuvem.';
     openProBtn.textContent = 'Assinar CaixaMEI Pro';
     verifyProBtn.textContent = 'Já sou Pro / Desenvolvedor';
     logoutProBtn.classList.add('hidden');
   }
+  if (typeof renderAdminPanelUI === 'function') renderAdminPanelUI();
 }
 
 function renderAll() {
@@ -3733,11 +3777,21 @@ async function ensureFirebaseReady() {
       cloudUser = user || null;
       setCloudError('');
       if (user && user.email) {
+        let activated = false;
         if (!state.subscription || !state.subscription.active || state.subscription.email !== user.email.toLowerCase()) {
-          await verifySubscriptionByEmail(user.email, '', true);
+          activated = await verifySubscriptionByEmail(user.email, '', true);
+        } else {
+          activated = true;
+        }
+        if (!activated) {
+          await checkFirestoreProGrant(user);
         }
       }
       renderCloudUI();
+      renderAdminPanelUI();
+      if (user && isPro() && state.subscription.isAdmin) {
+        loadAdminGrantsList(true);
+      }
     });
     return true;
   } catch (err) {
@@ -3871,10 +3925,236 @@ document.getElementById('fbSignOutBtn').addEventListener('click', async () => {
     await fbSdk.authMod.signOut(fbAuth);
     cloudLastSyncedAt = '';
     renderCloudUI();
+    renderAdminPanelUI();
     showToast('Você saiu da conta da nuvem.');
   } catch (err) {
     setCloudError(formatFirebaseError(err));
   }
+});
+
+// Developer Admin Panel — Grant / Renew / Revoke Pro via Firestore (/pro_grants/{email})
+let adminGrantsCache = [];
+
+function setAdminError(msg) {
+  const el = document.getElementById('adminErrorBox');
+  if (!el) return;
+  if (!msg) {
+    el.textContent = '';
+    el.classList.add('hidden');
+  } else {
+    el.textContent = msg;
+    el.classList.remove('hidden');
+  }
+}
+
+async function checkFirestoreProGrant(user) {
+  if (!user || !user.email || !fbDb || !fbSdk) return false;
+  try {
+    const emailLower = user.email.trim().toLowerCase();
+    const { doc, getDoc } = fbSdk.fsMod;
+    const snap = await getDoc(doc(fbDb, 'pro_grants', emailLower));
+    if (!snap.exists()) return false;
+    const g = snap.data();
+    if (!g || !g.active) return false;
+    if (g.expiresAt && !isNaN(new Date(g.expiresAt).getTime()) && new Date(g.expiresAt).getTime() <= Date.now()) {
+      return false;
+    }
+    state.subscription = {
+      active: true,
+      isAdmin: false,
+      plan: g.plan || 'monthly',
+      email: emailLower,
+      expiresAt: g.expiresAt || '',
+      token: state.subscription && state.subscription.token ? state.subscription.token : ''
+    };
+    saveState(true);
+    renderProUI();
+    showToast('CaixaMEI Pro liberado pela sua conta!');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function renderAdminGrantsList() {
+  const listEl = document.getElementById('adminGrantsList');
+  if (!listEl) return;
+  if (!cloudUser) {
+    listEl.innerHTML = '';
+    return;
+  }
+  if (!adminGrantsCache.length) {
+    listEl.innerHTML = '<p class="help-text">Nenhum cliente Pro liberado pelo painel ainda.</p>';
+    return;
+  }
+  const planLabels = { weekly: 'Semanal', monthly: 'Mensal', annual: 'Anual', lifetime: 'Vitalício' };
+  listEl.innerHTML = adminGrantsCache.map(g => {
+    const expMs = g.expiresAt && !isNaN(new Date(g.expiresAt).getTime()) ? new Date(g.expiresAt).getTime() : 0;
+    const diffMs = expMs ? (expMs - Date.now()) : 0;
+    const daysLeft = expMs ? Math.ceil(diffMs / (24 * 60 * 60 * 1000)) : null;
+    const expired = Boolean(expMs && diffMs <= 0);
+    let countdownText = 'Sem validade';
+    let countdownClass = 'badge-pro';
+    if (!g.active) {
+      countdownText = 'Inativo';
+      countdownClass = 'badge-neutral';
+    } else if (expMs) {
+      if (expired) {
+        const ago = Math.max(1, Math.floor(Math.abs(diffMs) / (24 * 60 * 60 * 1000)));
+        countdownText = `Expirado há ${ago}d`;
+        countdownClass = 'badge-neutral';
+      } else if (daysLeft <= 1) {
+        countdownText = 'Vence hoje';
+        countdownClass = 'pro-pill';
+      } else if (daysLeft <= 3) {
+        countdownText = `Vence em ${daysLeft} dias`;
+        countdownClass = 'pro-pill';
+      } else {
+        countdownText = `Faltam ${daysLeft} dias`;
+        countdownClass = 'badge-pro';
+      }
+    }
+    const expTxt = expMs ? 'Até ' + new Date(expMs).toLocaleDateString('pt-BR') : 'Vitalício';
+    const safeEmail = escapeHtml(g.email);
+    const encEmail = encodeURIComponent(g.email);
+    return `
+      <div class="billing-item">
+        <div class="billing-info">
+          <strong>${safeEmail}</strong>
+          <span class="badge badge-neutral">${planLabels[g.plan] || g.plan}</span>
+          <span class="badge ${countdownClass}">${countdownText}</span>
+          <div class="eyebrow">${expTxt}${g.note ? ' • ' + escapeHtml(g.note) : ''}</div>
+        </div>
+        <div class="action-row">
+          <button type="button" class="btn btn-outline" onclick="adminRenewGrant('${encEmail}', 'weekly')">+7d</button>
+          <button type="button" class="btn btn-outline" onclick="adminRenewGrant('${encEmail}', 'monthly')">+31d</button>
+          <button type="button" class="btn btn-outline" onclick="adminRenewGrant('${encEmail}', 'annual')">+1 ano</button>
+          <button type="button" class="icon-btn icon-btn-danger" onclick="adminRevokeGrant('${encEmail}')" aria-label="Remover acesso Pro" title="Remover">✕</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function renderAdminPanelUI() {
+  const card = document.getElementById('adminPanelCard');
+  const hint = document.getElementById('adminAuthHint');
+  if (!card) return;
+  const isDev = Boolean(isPro() && state.subscription && state.subscription.isAdmin);
+  card.classList.toggle('hidden', !isDev);
+  if (!isDev) return;
+  if (hint) {
+    hint.classList.toggle('hidden', Boolean(cloudUser && cloudUser.emailVerified));
+  }
+  renderAdminGrantsList();
+}
+
+async function loadAdminGrantsList(silent) {
+  if (!cloudUser) {
+    if (!silent) setAdminError('Conecte sua conta Google de desenvolvedor acima para carregar a lista.');
+    return;
+  }
+  if (!(await ensureFirebaseReady())) return;
+  setAdminError('');
+  try {
+    const { collection, getDocs } = fbSdk.fsMod;
+    const snap = await getDocs(collection(fbDb, 'pro_grants'));
+    const items = [];
+    snap.forEach(d => items.push(d.data()));
+    items.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+    adminGrantsCache = items;
+    renderAdminGrantsList();
+    if (!silent) showToast(`Lista atualizada (${items.length} cliente(s)).`);
+  } catch (err) {
+    if (!silent) setAdminError(formatFirebaseError(err));
+  }
+}
+
+async function saveAdminGrant(emailRaw, plan, note, baseExpiresAt) {
+  if (!cloudUser || !cloudUser.emailVerified) {
+    setAdminError('Entre com sua conta Google de desenvolvedor em "Conta & Nuvem" acima para liberar clientes.');
+    return;
+  }
+  const email = String(emailRaw || '').trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    setAdminError('Informe um e-mail válido para o cliente.');
+    return;
+  }
+  if (!(await ensureFirebaseReady())) return;
+  setAdminError('');
+  try {
+    const { doc, setDoc } = fbSdk.fsMod;
+    const now = Date.now();
+    const baseMs = baseExpiresAt && !isNaN(new Date(baseExpiresAt).getTime()) && new Date(baseExpiresAt).getTime() > now
+      ? new Date(baseExpiresAt).getTime()
+      : now;
+    let expiresAt = '';
+    if (plan === 'weekly') {
+      expiresAt = new Date(baseMs + 7 * 24 * 60 * 60 * 1000).toISOString();
+    } else if (plan === 'monthly') {
+      expiresAt = new Date(baseMs + 31 * 24 * 60 * 60 * 1000).toISOString();
+    } else if (plan === 'annual') {
+      expiresAt = new Date(baseMs + 366 * 24 * 60 * 60 * 1000).toISOString();
+    }
+    const payload = {
+      email,
+      plan: ['weekly', 'monthly', 'annual', 'lifetime'].includes(plan) ? plan : 'monthly',
+      active: true,
+      expiresAt,
+      grantedBy: String(cloudUser.email || '').trim().toLowerCase(),
+      updatedAt: new Date(now).toISOString(),
+      note: String(note || '').trim().slice(0, 120)
+    };
+    await setDoc(doc(fbDb, 'pro_grants', email), payload);
+    showToast(`Pro liberado para ${email}!`);
+    await loadAdminGrantsList(true);
+  } catch (err) {
+    setAdminError(formatFirebaseError(err));
+  }
+}
+
+window.adminRenewGrant = function(encEmail, plan) {
+  const email = decodeURIComponent(encEmail);
+  const existing = adminGrantsCache.find(g => g.email === email);
+  saveAdminGrant(email, plan, existing ? existing.note : '', existing ? existing.expiresAt : '');
+};
+
+window.adminRevokeGrant = function(encEmail) {
+  const email = decodeURIComponent(encEmail);
+  openConfirmModal(
+    `Remover o acesso CaixaMEI Pro de "${email}"?`,
+    async () => {
+      if (!(await ensureFirebaseReady())) return;
+      try {
+        const { doc, deleteDoc } = fbSdk.fsMod;
+        await deleteDoc(doc(fbDb, 'pro_grants', email));
+        showToast(`Acesso Pro removido de ${email}.`);
+        await loadAdminGrantsList(true);
+      } catch (err) {
+        setAdminError(formatFirebaseError(err));
+      }
+    },
+    'Sim, remover',
+    'Remover acesso Pro?'
+  );
+};
+
+document.getElementById('adminGrantForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const emailEl = document.getElementById('adminGrantEmail');
+  const planEl = document.getElementById('adminGrantPlan');
+  const noteEl = document.getElementById('adminGrantNote');
+  const btn = document.getElementById('adminGrantBtn');
+  btn.disabled = true;
+  await saveAdminGrant(emailEl.value, planEl.value, noteEl.value, '');
+  btn.disabled = false;
+  if (!document.getElementById('adminErrorBox').textContent) {
+    emailEl.value = '';
+    noteEl.value = '';
+  }
+});
+
+document.getElementById('adminRefreshGrantsBtn').addEventListener('click', () => {
+  loadAdminGrantsList(false);
 });
 
 // Service Worker registration

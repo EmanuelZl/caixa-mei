@@ -4,16 +4,14 @@ rules_version = '2';
 // Assumed Data Model — CaixaMEI (Firebase Project: caixa---mei)
 // ===============================================================
 //
-// This security rules file assumes a single per-user cloud backup
-// snapshot document per authenticated user:
+// This security rules file assumes two root collections:
 //
-// Collection: users
+// 1. Collection: users
 // Document ID: {uid} (must equal request.auth.uid)
 // Access:
 //   - Owner-only get, create, update, delete.
 //   - Collection listing (list) is strictly denied to prevent user
 //     enumeration and cross-user PII exposure.
-//   - No subcollections or other root collections are permitted.
 //
 // Top-level Fields (strictly enforced via hasOnly + hasAll):
 //   - email: string (required, size <= 254)
@@ -41,6 +39,27 @@ rules_version = '2';
 //   - billings: list (required, size <= 1000)
 //   - dasPaid: list (required, exact size == 12, every element is bool)
 //
+// 2. Collection: pro_grants
+// Document ID: {grantEmail} (lowercased recipient email address)
+// Access:
+//   - get: Verified developer admins, OR the authenticated user whose
+//     token email (lowercased) equals {grantEmail}.
+//   - list, create, update, delete: Verified developer admins ONLY
+//     (requires email_verified == true and allowlisted admin email).
+//
+// Top-level Fields (strictly enforced via hasOnly + hasAll):
+//   - email: string (required, valid email, size 5..254, immutable
+//       via data.email == grantEmail && data.email == data.email.lower())
+//   - plan: string (required, in ['weekly', 'monthly', 'annual', 'lifetime'])
+//   - active: bool (required)
+//   - expiresAt: string (required, '' OR ISO-8601 date string <= 40)
+//   - grantedBy: string (required, size <= 254, must equal admin's
+//       lowercased token email)
+//   - updatedAt: string (required, ISO-8601 format, size <= 40)
+//   - note: string (optional, size <= 120)
+//
+// No other root collections or subcollections are permitted.
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -58,6 +77,29 @@ service cloud.firestore {
     // Check if the authenticated user owns the document at /users/{userId}
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the caller is a verified CaixaMEI developer admin
+    // Requiring email_verified == true prevents spoofing via unverified signups
+    function isAdmin() {
+      return request.auth != null &&
+             'email' in request.auth.token &&
+             request.auth.token.email is string &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email.lower() in [
+               'timerox@hotmail.com',
+               'timerox@hotmail.com.br',
+               'emanuellroxx@gmail.com',
+               'emanuel.o.araujo@gmail.com',
+               'emanuel.oliveira.araujo@hotmail.com'
+             ];
+    }
+
+    // Validate basic email format
+    function isValidEmail(email) {
+      return email is string &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
     }
 
     // Verify uid field (if ever present) matches the authenticated caller on create
@@ -207,6 +249,51 @@ service cloud.firestore {
              isValidDasPaid(data.dasPaid);
     }
 
+    // Validate Pro grant document in /pro_grants/{grantEmail}
+    function isValidProGrant(grantEmail, data) {
+      let allowedFields = [
+        'email',
+        'plan',
+        'active',
+        'expiresAt',
+        'grantedBy',
+        'updatedAt',
+        'note'
+      ];
+      let requiredFields = [
+        'email',
+        'plan',
+        'active',
+        'expiresAt',
+        'grantedBy',
+        'updatedAt'
+      ];
+      let validPlans = ['weekly', 'monthly', 'annual', 'lifetime'];
+
+      return data is map &&
+             data.keys().hasOnly(allowedFields) &&
+             data.keys().hasAll(requiredFields) &&
+             data.email is string &&
+             data.email.size() >= 5 &&
+             data.email.size() <= 254 &&
+             isValidEmail(data.email) &&
+             data.email == grantEmail &&
+             data.email == data.email.lower() &&
+             data.plan is string &&
+             data.plan in validPlans &&
+             data.active is bool &&
+             data.expiresAt is string &&
+             (data.expiresAt == '' || isValidDateString(data.expiresAt)) &&
+             data.grantedBy is string &&
+             data.grantedBy.size() <= 254 &&
+             'email' in request.auth.token &&
+             request.auth.token.email is string &&
+             data.grantedBy == request.auth.token.email.lower() &&
+             isValidDateString(data.updatedAt) &&
+             (!('note' in data) ||
+              (data.note is string && data.note.size() <= 120));
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -222,6 +309,25 @@ service cloud.firestore {
 
       // Owner may delete their own cloud snapshot
       allow delete: if isOwner(uid);
+    }
+
+    // Developer Admin Panel Pro grants (keyed by lowercased recipient email)
+    match /pro_grants/{grantEmail} {
+      // Verified admins may fetch any grant; authenticated users may only fetch their own email's grant
+      allow get: if isAdmin() ||
+                    (isAuthenticated() &&
+                     'email' in request.auth.token &&
+                     request.auth.token.email is string &&
+                     request.auth.token.email.lower() == grantEmail);
+
+      // Only verified developer admins may list all Pro grants
+      allow list: if isAdmin();
+
+      // Both create and update enforce verified admin identity and full schema validation
+      allow create, update: if isAdmin() && isValidProGrant(grantEmail, request.resource.data);
+
+      // Only verified developer admins may revoke/delete a Pro grant
+      allow delete: if isAdmin();
     }
 
     // ===============================================================
