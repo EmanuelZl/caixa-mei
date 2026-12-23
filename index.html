@@ -1215,7 +1215,7 @@ input:focus {
           <div class="card-head">
             <div>
               <h2>Plano CaixaMEI</h2>
-              <span id="planSubtitle" class="eyebrow">Controle diário, DAS e CSV grátis. Assine o Pro para liberar IA nas notas, PDF, Backup e Nuvem.</span>
+              <span id="planSubtitle" class="eyebrow">Controle diário, DAS e CSV grátis. Assine o Pro para liberar IA nas notas, PDF, Backup (.json) e Backup Automático na Nuvem.</span>
             </div>
             <span id="planBadge" class="badge badge-neutral">Plano Grátis</span>
           </div>
@@ -1612,9 +1612,10 @@ input:focus {
       </div>
 
       <ul class="pro-perks">
-        <li><span><strong>Leitor de Nota / Recibo com IA:</strong> tire foto de cupons ou comprovantes Pix e preencha o lançamento em segundos.</span></li>
-        <li><span><strong>Resumo Declaração Anual (DASN) em PDF:</strong> gere relatório profissional pronto para enviar ao contador.</span></li>
-        <li><span><strong>Backup (.json) e Nuvem (Firebase):</strong> salve seus dados isolados na nuvem e acesse no celular ou PC sem perder nada.</span></li>
+        <li><span><strong>Leitor de Notas / Recibos com IA:</strong> tire foto de cupons fiscais ou comprovantes Pix e preencha o lançamento automaticamente.</span></li>
+        <li><span><strong>Resumo da Declaração Anual (DASN) em PDF:</strong> gere relatório completo e formatado pronto para enviar ao contador.</span></li>
+        <li><span><strong>Backup e Restauração (.json):</strong> salve uma cópia de segurança completa dos seus dados e restaure quando precisar.</span></li>
+        <li><span><strong>Backup Automático na Nuvem (Firebase):</strong> sincronização automática e isolada por usuário entre celular e computador, protegida por regras de segurança.</span></li>
       </ul>
 
       <form id="proCheckoutForm" class="stack-form">
@@ -2197,7 +2198,7 @@ function renderProUI() {
     planCard.classList.add('highlight-card');
     planBadge.textContent = 'CaixaMEI Pro ✓';
     planBadge.className = 'badge badge-pro';
-    planSubtitle.textContent = `${planLabel}${sub.email ? ' (' + sub.email + ')' : ''}${expDate} — IA nas notas, PDF, Backup e Nuvem liberados.`;
+    planSubtitle.textContent = `${planLabel}${sub.email ? ' (' + sub.email + ')' : ''}${expDate} — IA nas notas, PDF, Backup (.json) e Backup Automático na Nuvem liberados.`;
     openProBtn.textContent = 'Ver planos Pro';
     verifyProBtn.textContent = 'Atualizar status';
     logoutProBtn.classList.remove('hidden');
@@ -2205,7 +2206,7 @@ function renderProUI() {
     planCard.classList.remove('highlight-card');
     planBadge.textContent = 'Plano Grátis';
     planBadge.className = 'badge badge-neutral';
-    planSubtitle.textContent = 'Controle diário, DAS e CSV grátis. Assine o Pro para liberar IA nas notas, PDF, Backup e Nuvem.';
+    planSubtitle.textContent = 'Controle diário, DAS e CSV grátis. Assine o Pro para liberar IA nas notas, PDF, Backup (.json) e Backup Automático na Nuvem.';
     openProBtn.textContent = 'Assinar CaixaMEI Pro';
     verifyProBtn.textContent = 'Já sou Pro / Desenvolvedor';
     logoutProBtn.classList.add('hidden');
@@ -2798,7 +2799,7 @@ function setProStatus(text, tone) {
 
 function openProModal(reasonText) {
   captureFocus();
-  proModalReason.textContent = reasonText || 'Desbloqueie IA nas notas, PDF da declaração anual e Backup (.json)';
+  proModalReason.textContent = reasonText || 'Desbloqueie IA nas notas, PDF da declaração anual, Backup (.json) e Backup Automático na Nuvem.';
   if (state.subscription && state.subscription.email) {
     proEmailInput.value = state.subscription.email;
   }
@@ -2836,7 +2837,7 @@ proModal.addEventListener('click', e => {
 });
 
 document.getElementById('openProModalBtn').addEventListener('click', () => {
-  openProModal('Desbloqueie IA nas notas, PDF da declaração anual e Backup (.json).');
+  openProModal('Desbloqueie IA nas notas, PDF da declaração anual, Backup (.json) e Backup Automático na Nuvem.');
 });
 
 document.getElementById('verifyProBtn').addEventListener('click', () => {

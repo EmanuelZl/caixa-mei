@@ -528,7 +528,7 @@ function renderProUI() {
     planCard.classList.add('highlight-card');
     planBadge.textContent = 'CaixaMEI Pro ✓';
     planBadge.className = 'badge badge-pro';
-    planSubtitle.textContent = `${planLabel}${sub.email ? ' (' + sub.email + ')' : ''}${expDate} — IA nas notas, PDF, Backup e Nuvem liberados.`;
+    planSubtitle.textContent = `${planLabel}${sub.email ? ' (' + sub.email + ')' : ''}${expDate} — IA nas notas, PDF, Backup (.json) e Backup Automático na Nuvem liberados.`;
     openProBtn.textContent = 'Ver planos Pro';
     verifyProBtn.textContent = 'Atualizar status';
     logoutProBtn.classList.remove('hidden');
@@ -536,7 +536,7 @@ function renderProUI() {
     planCard.classList.remove('highlight-card');
     planBadge.textContent = 'Plano Grátis';
     planBadge.className = 'badge badge-neutral';
-    planSubtitle.textContent = 'Controle diário, DAS e CSV grátis. Assine o Pro para liberar IA nas notas, PDF, Backup e Nuvem.';
+    planSubtitle.textContent = 'Controle diário, DAS e CSV grátis. Assine o Pro para liberar IA nas notas, PDF, Backup (.json) e Backup Automático na Nuvem.';
     openProBtn.textContent = 'Assinar CaixaMEI Pro';
     verifyProBtn.textContent = 'Já sou Pro / Desenvolvedor';
     logoutProBtn.classList.add('hidden');
@@ -1129,7 +1129,7 @@ function setProStatus(text, tone) {
 
 function openProModal(reasonText) {
   captureFocus();
-  proModalReason.textContent = reasonText || 'Desbloqueie IA nas notas, PDF da declaração anual e Backup (.json)';
+  proModalReason.textContent = reasonText || 'Desbloqueie IA nas notas, PDF da declaração anual, Backup (.json) e Backup Automático na Nuvem.';
   if (state.subscription && state.subscription.email) {
     proEmailInput.value = state.subscription.email;
   }
@@ -1167,7 +1167,7 @@ proModal.addEventListener('click', e => {
 });
 
 document.getElementById('openProModalBtn').addEventListener('click', () => {
-  openProModal('Desbloqueie IA nas notas, PDF da declaração anual e Backup (.json).');
+  openProModal('Desbloqueie IA nas notas, PDF da declaração anual, Backup (.json) e Backup Automático na Nuvem.');
 });
 
 document.getElementById('verifyProBtn').addEventListener('click', () => {
