@@ -88,9 +88,9 @@ export default async function handler(req, res) {
     return sendJson(res, 405, { error: 'Método não permitido.' });
   }
 
-  const expectedToken = (process.env.KIWIFY_WEBHOOK_TOKEN || '').trim();
+  const expectedToken = (process.env.KIWIFY_WEBHOOK_TOKEN || process.env.KIWIFY_TOKEN || '').trim();
   if (!expectedToken) {
-    return sendJson(res, 503, { error: 'KIWIFY_WEBHOOK_TOKEN não configurado nas variáveis de ambiente da Vercel.' });
+    return sendJson(res, 503, { error: 'KIWIFY_WEBHOOK_TOKEN / KIWIFY_TOKEN não configurado nas variáveis de ambiente da Vercel.' });
   }
 
   const url = new URL(req.url, 'https://localhost');
