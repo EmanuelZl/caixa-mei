@@ -984,7 +984,7 @@ async function analyzeReceiptWithGemini(base64Data, mimeType) {
   throw new Error(lastError);
 }
 
-// Direct Pix + WhatsApp configuration for CaixaMEI Pro & Donations
+// Kiwify Pro checkout + Direct Pix configuration for Donations
 const PIX_DIRECT = {
   key: 'f39d8a4a-5bc6-401a-90d7-753fb3c993ef',
   receiverLabel: 'Emanuel - C6',
@@ -992,8 +992,18 @@ const PIX_DIRECT = {
   merchantCity: 'BELEM',
   whatsapp: '5591983745371',
   plans: {
-    monthly: { label: 'Mensal', price: 9.90, priceText: 'R$ 9,90', txid: 'CAIXAMEIMENSAL' },
-    annual: { label: 'Anual', price: 79.90, priceText: 'R$ 79,90', txid: 'CAIXAMEIANUAL' }
+    monthly: {
+      label: 'Mensal',
+      price: 9.90,
+      priceText: 'R$ 9,90/mês',
+      checkoutUrl: 'https://pay.kiwify.com.br/71EphM6'
+    },
+    annual: {
+      label: 'Anual',
+      price: 79.90,
+      priceText: 'R$ 79,90/ano',
+      checkoutUrl: 'https://pay.kiwify.com.br/rK9AKoD'
+    }
   }
 };
 
@@ -1047,17 +1057,6 @@ function getSelectedProPlan() {
   return { key, ...PIX_DIRECT.plans[key] };
 }
 
-function getProPixBrCode() {
-  const plan = getSelectedProPlan();
-  return buildPixBrCode({
-    key: PIX_DIRECT.key,
-    name: PIX_DIRECT.merchantName,
-    city: PIX_DIRECT.merchantCity,
-    amount: plan.price,
-    txid: plan.txid
-  });
-}
-
 function getDonatePixBrCode() {
   return buildPixBrCode({
     key: PIX_DIRECT.key,
@@ -1093,16 +1092,11 @@ async function copyTextWithFeedback(text, successMsg) {
   }
 }
 
-function updateProPixUI() {
+function updateProCheckoutUI() {
   const plan = getSelectedProPlan();
-  const brCode = getProPixBrCode();
-  const headerEl = document.getElementById('proPixHeader');
-  const qrEl = document.getElementById('proPixQrImg');
-  if (headerEl) headerEl.textContent = `Pague ${plan.priceText} via Pix (${plan.label})`;
-  if (qrEl) {
-    qrEl.classList.remove('hidden');
-    qrEl.onerror = () => qrEl.classList.add('hidden');
-    qrEl.src = qrUrlForPayload(brCode);
+  const btn = document.getElementById('startCheckoutBtn');
+  if (btn) {
+    btn.textContent = `Assinar Plano ${plan.label} — ${plan.priceText}`;
   }
 }
 
@@ -1140,7 +1134,7 @@ function openProModal(reasonText) {
     proEmailInput.value = state.subscription.email;
   }
   setProStatus('', '');
-  updateProPixUI();
+  updateProCheckoutUI();
   proModal.classList.remove('hidden');
   const card = document.getElementById('proModalCard');
   if (card) card.scrollTop = 0;
@@ -1156,15 +1150,7 @@ function closeProModal() {
 document.getElementById('closeProModalBottomBtn').addEventListener('click', closeProModal);
 
 document.querySelectorAll('input[name="proPlan"]').forEach(radio => {
-  radio.addEventListener('change', updateProPixUI);
-});
-
-document.getElementById('copyProBrCodeBtn').addEventListener('click', () => {
-  copyTextWithFeedback(getProPixBrCode(), 'Pix Copia e Cola copiado! Cole no app do seu banco.');
-});
-
-document.getElementById('copyProPixKeyBtn').addEventListener('click', () => {
-  copyTextWithFeedback(PIX_DIRECT.key, 'Chave Pix copiada!');
+  radio.addEventListener('change', updateProCheckoutUI);
 });
 
 document.getElementById('copyDonateBrCodeBtn').addEventListener('click', () => {
@@ -1268,7 +1254,7 @@ document.getElementById('proCheckoutForm').addEventListener('submit', e => {
   e.preventDefault();
   const email = proEmailInput.value.trim().toLowerCase();
   if (!email) {
-    setProStatus('Informe seu e-mail antes de enviar o comprovante (é nele que liberamos o Pro).', 'error');
+    setProStatus('Informe seu e-mail antes de continuar (use o mesmo e-mail na Kiwify para liberar automaticamente).', 'error');
     proEmailInput.focus();
     return;
   }
@@ -1276,11 +1262,10 @@ document.getElementById('proCheckoutForm').addEventListener('submit', e => {
   state.subscription.email = email;
   saveState();
 
-  const msg = `Olá! Acabei de fazer o Pix do CaixaMEI Pro (Plano ${plan.label} — ${plan.priceText}).\n\nSegue meu comprovante para liberar o acesso no e-mail:\n${email}`;
-  const waUrl = `https://wa.me/${PIX_DIRECT.whatsapp}?text=${encodeURIComponent(msg)}`;
-  window.open(waUrl, '_blank', 'noopener,noreferrer');
-  setProStatus('WhatsApp aberto! Envie o comprovante do Pix por lá e, assim que liberarmos, clique em "Já sou Pro — Ativar" abaixo.', 'success');
-  showToast('Abrindo WhatsApp para envio do comprovante!');
+  const checkoutUrl = `${plan.checkoutUrl}?email=${encodeURIComponent(email)}`;
+  window.open(checkoutUrl, '_blank', 'noopener,noreferrer');
+  setProStatus('Checkout da Kiwify aberto em nova aba! Finalize com o mesmo e-mail acima e, assim que o pagamento confirmar, clique em "Já sou Pro / Desenvolvedor — Ativar".', 'success');
+  showToast(`Abrindo checkout Kiwify (${plan.label})...`);
 });
 
 checkSubBtn.addEventListener('click', () => {
