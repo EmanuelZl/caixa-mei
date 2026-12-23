@@ -40,7 +40,7 @@ export default async function handler(req, res) {
         return sendJson(res, 200, {
           active: false,
           email,
-          error: 'Sua assinatura Pro expirou. Envie um novo Pix para renovar.'
+          error: 'Sua assinatura Pro expirou. Renove pelo plano Mensal ou Anual para continuar usando os recursos Pro.'
         });
       }
       return sendJson(res, 200, {
@@ -58,7 +58,7 @@ export default async function handler(req, res) {
     return sendJson(res, 200, {
       active: false,
       email,
-      error: 'Ainda não encontramos uma assinatura ativa para este e-mail. Se acabou de pagar via Pix, envie o comprovante no WhatsApp para liberação!'
+      error: 'Ainda não encontramos uma assinatura ativa para este e-mail. Se acabou de assinar pela Kiwify, aguarde alguns instantes e clique novamente em "Já sou Pro / Desenvolvedor — Ativar".'
     });
   }
 
